@@ -874,11 +874,53 @@
 
   function renderRealtime(rt) {
     rt = rt || { hasData: false, note: '송파중앙 실시간 현황' };
+    var tab = state.rtTab === 'week' ? 'week' : 'today';
+    var tabsHtml = '<div class="top5-tabs">' +
+      '<button type="button" class="top5-tab' + (tab === 'today' ? ' active' : '') + '" data-rt="today">오늘</button>' +
+      '<button type="button" class="top5-tab' + (tab === 'week' ? ' active' : '') + '" data-rt="week">이번 주</button>' +
+    '</div>';
+
+    if (tab === 'week') {
+      var w = rt.week || { hasData: false };
+      if (!w.hasData) {
+        return '<div class="kpi-card">' +
+          '<div class="kpi-head">' +
+            '<div class="kpi-title-wrap"><span class="eyebrow">LIVE</span><span class="kpi-title">실시간 현황</span><span class="beta-badge">BETA</span></div>' +
+            tabsHtml +
+          '</div>' +
+          '<div class="kpi-empty">' +
+            '<b>이번 주 실시간 집계 대기 중</b>' +
+            '<span>실시간 수집이 쌓이면 수~화 누계가 표시됩니다.</span>' +
+          '</div>' +
+        '</div>';
+      }
+      return '<div class="kpi-card">' +
+        '<div class="kpi-head">' +
+          '<div class="kpi-title-wrap"><span class="eyebrow">LIVE</span><span class="kpi-title">실시간 현황</span><span class="beta-badge">BETA</span></div>' +
+          tabsHtml +
+        '</div>' +
+        (w.period ? '<div class="top5-period" style="margin:-2px 2px 8px;">' + esc(w.period) + ' · 수~화 누적</div>' : '') +
+        '<div class="kpi-grid">' +
+          '<div class="kpi-tile done">' +
+            '<div class="kpi-label"><i></i>이번 주 완료</div>' +
+            '<div class="kpi-num">' + fmtNum(w.completed) + '<span class="unit">건</span></div>' +
+            '<div class="kpi-foot">' + (w.days || 1) + '일 최신 합계</div>' +
+          '</div>' +
+          '<div class="kpi-tile cancel">' +
+            '<div class="kpi-label"><i></i>이번 주 취소</div>' +
+            '<div class="kpi-num">' + fmtNum(w.cancelled) + '<span class="unit">건</span></div>' +
+            '<div class="kpi-foot">' + (w.days || 1) + '일 최신 합계</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="kpi-footnote">' + esc(w.note || '수~화 일별 최신 집계 합계') + '</div>' +
+      '</div>';
+    }
+
     if (!rt.hasData) {
       return '<div class="kpi-card">' +
         '<div class="kpi-head">' +
           '<div class="kpi-title-wrap"><span class="eyebrow">LIVE</span><span class="kpi-title">실시간 현황</span><span class="beta-badge">BETA</span></div>' +
-          '<span class="kpi-note">송파중앙</span>' +
+          tabsHtml +
         '</div>' +
         '<div class="kpi-empty">' +
           '<b>실시간 집계 대기 중 · 06:00 첫 업데이트</b>' +
@@ -890,8 +932,9 @@
     return '<div class="kpi-card">' +
       '<div class="kpi-head">' +
         '<div class="kpi-title-wrap"><span class="eyebrow">LIVE</span><span class="kpi-title">실시간 현황</span><span class="beta-badge">BETA</span></div>' +
-        '<div class="kpi-live"><span class="live-dot"></span><span>' + esc(timeTxt) + '</span></div>' +
+        tabsHtml +
       '</div>' +
+      '<div class="top5-period" style="margin:-2px 2px 8px;display:flex;align-items:center;gap:6px;"><span class="live-dot"></span><span>' + esc(rt.date ? (rt.date + ' · ' + timeTxt) : timeTxt) + '</span></div>' +
       '<div class="kpi-grid">' +
         '<div class="kpi-tile done">' +
           '<div class="kpi-label"><i></i>실시간 완료</div>' +
@@ -1016,7 +1059,15 @@
     $('screen').innerHTML = html;
     bindShortcut();
     if ($('deductBtn')) $('deductBtn').addEventListener('click', openDeductions);
-    Array.prototype.forEach.call(document.querySelectorAll('.top5-tab'), function (btn) {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rt]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var next = btn.getAttribute('data-rt');
+        if ((state.rtTab || 'today') === next) return;
+        state.rtTab = next;
+        renderHome();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-top5]'), function (btn) {
       btn.addEventListener('click', function () {
         var next = btn.getAttribute('data-top5');
         if (state.top5Tab === next) return;
