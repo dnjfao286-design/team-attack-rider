@@ -219,6 +219,42 @@
   .kpi-empty b{ display:block; font-size:15px; font-weight:900; color:#334155; letter-spacing:-.2px; }
   .kpi-empty span{ display:block; margin-top:5px; font-size:12px; font-weight:700; color:#64748B; }
   .kpi-footnote{ margin:9px 2px 0; font-size:10.5px; font-weight:600; color:var(--faint); }
+  .beta-badge{
+    display:inline-flex; align-items:center; font-size:9.5px; font-weight:900; letter-spacing:.5px;
+    color:#92400E; background:#FEF3C7; border:1px solid #FCD34D;
+    padding:2px 6px; border-radius:999px; margin-left:6px; vertical-align:middle; line-height:1.1;
+  }
+
+  /* RESTORED WEEKLY STATS CARD */
+  .wstat-card{
+    background:var(--card); border-radius:22px; padding:15px 15px 13px;
+    box-shadow:var(--shadow); border:1px solid rgba(226,232,240,.7); margin-bottom:14px;
+  }
+  .wstat-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+  .wstat-title-wrap{ display:flex; align-items:center; gap:6px; }
+  .wstat-title-wrap .eyebrow{
+    font-size:10px; font-weight:900; color:#1D4ED8; background:#DBEAFE;
+    padding:3px 7px; border-radius:999px; letter-spacing:.4px;
+  }
+  .wstat-title{ font-size:15px; font-weight:900; color:var(--navy); letter-spacing:-.2px; }
+  .wstat-period{ font-size:11px; font-weight:700; color:#64748B; white-space:nowrap; }
+  .wstat-body{
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    background:#F8FAFC; border:1px solid #E8EDF4; border-radius:16px; padding:13px 14px;
+  }
+  .wstat-left small{ display:block; font-size:11px; font-weight:800; color:#64748B; margin-bottom:2px; }
+  .wstat-num{ font-size:28px; font-weight:900; color:var(--navy); line-height:1.05; letter-spacing:-.6px; }
+  .wstat-num .unit{ font-size:14px; font-weight:800; color:#64748B; margin-left:2px; }
+  .wstat-right{ text-align:right; }
+  .wstat-right small{ display:block; font-size:10.5px; font-weight:800; color:#64748B; margin-bottom:4px; }
+  .wstat-diff{
+    display:inline-flex; align-items:center; font-size:13.5px; font-weight:900;
+    padding:5px 10px; border-radius:999px; white-space:nowrap; letter-spacing:-.2px;
+  }
+  .wstat-diff.up{ background:#FDECEA; color:var(--red-dark); }
+  .wstat-diff.down{ background:#E3EEFF; color:#1D4ED8; }
+  .wstat-diff.flat{ background:#E2E8F0; color:#475569; }
+  .wstat-foot{ margin:8px 2px 0; font-size:10.5px; font-weight:600; color:var(--faint); }
 
   /* TOP 5 */
   .top5-card{
@@ -841,7 +877,7 @@
     if (!rt.hasData) {
       return '<div class="kpi-card">' +
         '<div class="kpi-head">' +
-          '<div class="kpi-title-wrap"><span class="eyebrow">LIVE</span><span class="kpi-title">실시간 현황</span></div>' +
+          '<div class="kpi-title-wrap"><span class="eyebrow">LIVE</span><span class="kpi-title">실시간 현황</span><span class="beta-badge">BETA</span></div>' +
           '<span class="kpi-note">송파중앙</span>' +
         '</div>' +
         '<div class="kpi-empty">' +
@@ -853,7 +889,7 @@
     var timeTxt = rt.updatedAt ? (rt.updatedAt + ' 기준') : '업데이트';
     return '<div class="kpi-card">' +
       '<div class="kpi-head">' +
-        '<div class="kpi-title-wrap"><span class="eyebrow">LIVE</span><span class="kpi-title">실시간 현황</span></div>' +
+        '<div class="kpi-title-wrap"><span class="eyebrow">LIVE</span><span class="kpi-title">실시간 현황</span><span class="beta-badge">BETA</span></div>' +
         '<div class="kpi-live"><span class="live-dot"></span><span>' + esc(timeTxt) + '</span></div>' +
       '</div>' +
       '<div class="kpi-grid">' +
@@ -869,6 +905,38 @@
         '</div>' +
       '</div>' +
       '<div class="kpi-footnote">' + esc(rt.note || '송파중앙 실시간 현황') + '</div>' +
+    '</div>';
+  }
+
+  function renderWeeklyStats(weekly) {
+    if (!weekly || !weekly.has) {
+      return '<div class="wstat-card">' +
+        '<div class="wstat-head">' +
+          '<div class="wstat-title-wrap"><span class="eyebrow">STATS</span><span class="wstat-title">이번 주 실적</span></div>' +
+        '</div>' +
+        '<div class="empty" style="padding:12px 0;">집계된 이번 주 실적이 아직 없습니다.</div>' +
+      '</div>';
+    }
+    var diffTxt = String(weekly.diff || '').trim() || '전주 비교 대기';
+    var diffCls = 'flat';
+    if (diffTxt.indexOf('▲') >= 0 || diffTxt.indexOf('+') >= 0) diffCls = 'up';
+    else if (diffTxt.indexOf('▼') >= 0 || diffTxt.indexOf('-') >= 0) diffCls = 'down';
+    return '<div class="wstat-card">' +
+      '<div class="wstat-head">' +
+        '<div class="wstat-title-wrap"><span class="eyebrow">STATS</span><span class="wstat-title">이번 주 실적</span></div>' +
+        (weekly.period ? '<span class="wstat-period">' + esc(weekly.period) + '</span>' : '') +
+      '</div>' +
+      '<div class="wstat-body">' +
+        '<div class="wstat-left">' +
+          '<small>이번 주 완료</small>' +
+          '<div class="wstat-num">' + fmtNum(weekly.done) + '<span class="unit">건</span></div>' +
+        '</div>' +
+        '<div class="wstat-right">' +
+          '<small>전주 동기간 대비</small>' +
+          '<span class="wstat-diff ' + diffCls + '">' + esc(diffTxt) + '</span>' +
+        '</div>' +
+      '</div>' +
+      (weekly.upload ? '<div class="wstat-foot">일정산 기준 · 업데이트 ' + esc(weekly.upload) + '</div>' : '') +
     '</div>';
   }
 
@@ -927,6 +995,7 @@
     }
 
     html += renderRealtime(h.realtime);
+    html += renderWeeklyStats(h.weekly);
     html += renderTop5(h, h.weekly);
 
     html += '<div class="sec-head"><div class="sec-title"><span class="num">WEEKLY</span>주간 정산내역</div></div>';
