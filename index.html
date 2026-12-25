@@ -225,6 +225,14 @@
     background:var(--card); border-radius:22px; padding:14px 13px 12px;
     box-shadow:var(--shadow); border:1px solid rgba(226,232,240,.7); margin-bottom:14px;
   }
+  .top5-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px; }
+  .top5-tabs{ display:inline-flex; background:#F1F5F9; border-radius:999px; padding:2px; gap:2px; flex-shrink:0; }
+  .top5-tab{
+    border:0; background:transparent; color:#64748B; font-size:11px; font-weight:800;
+    padding:4px 9px; border-radius:999px; cursor:pointer; line-height:1.1; white-space:nowrap;
+  }
+  .top5-tab.active{ background:var(--navy); color:#fff; box-shadow:0 1px 2px rgba(15,23,42,.18); }
+  .top5-period{ font-size:11px; font-weight:700; color:#64748B; margin:0 2px 8px; }
   .top5-row{ display:grid; grid-template-columns:repeat(5,1fr); gap:5px; margin-top:2px; }
   .top5-item{ border-radius:12px; padding:8px 1px 7px; text-align:center; background:#F8FAFC; border:1px solid #E8EDF4; }
   .top5-item .rk{ display:block; font-size:10.5px; font-weight:800; color:#64748B; }
@@ -864,10 +872,28 @@
     '</div>';
   }
 
-  function renderTop5(ranking, weekly) {
-    var list = ranking || [];
-    var html = '<div class="top5-card">' +
-      '<div class="sec-head"><div class="sec-title"><span class="num">RANK</span>이번 주 TOP 5</div><span class="sec-badge">익명</span></div>';
+  function renderTop5(home, weekly) {
+    var tab = state.top5Tab === 'prev' ? 'prev' : 'this';
+    var hasPrev = !!(home && home.prevRanking && home.prevRanking.length);
+    if (tab === 'prev' && !hasPrev) tab = 'this';
+    var list = tab === 'prev' ? (home.prevRanking || []) : ((home && home.ranking) || []);
+    var period = tab === 'prev'
+      ? (home.prevRankingPeriod || '')
+      : ((home && home.rankingPeriod) || (weekly && weekly.period) || '');
+    var titleTxt = tab === 'prev' ? '전주 TOP 5' : '이번 주 TOP 5';
+    var html = '<div class="top5-card" id="top5Card">' +
+      '<div class="top5-head">' +
+        '<div class="sec-title"><span class="num">RANK</span>' + titleTxt + ' <span class="sec-badge" style="margin-left:4px;">익명</span></div>' +
+        (hasPrev
+          ? '<div class="top5-tabs">' +
+              '<button type="button" class="top5-tab' + (tab === 'this' ? ' active' : '') + '" data-top5="this">이번 주</button>' +
+              '<button type="button" class="top5-tab' + (tab === 'prev' ? ' active' : '') + '" data-top5="prev">전주</button>' +
+            '</div>'
+          : '') +
+      '</div>';
+    if (period) {
+      html += '<div class="top5-period">' + esc(period) + '</div>';
+    }
     if (list.length) {
       html += '<div class="top5-row">';
       for (var i = 0; i < list.length && i < 5; i++) {
@@ -901,7 +927,7 @@
     }
 
     html += renderRealtime(h.realtime);
-    html += renderTop5(h.ranking, h.weekly);
+    html += renderTop5(h, h.weekly);
 
     html += '<div class="sec-head"><div class="sec-title"><span class="num">WEEKLY</span>주간 정산내역</div></div>';
     if (h.weeks && h.weeks.length) {
@@ -921,6 +947,14 @@
     $('screen').innerHTML = html;
     bindShortcut();
     if ($('deductBtn')) $('deductBtn').addEventListener('click', openDeductions);
+    Array.prototype.forEach.call(document.querySelectorAll('.top5-tab'), function (btn) {
+      btn.addEventListener('click', function () {
+        var next = btn.getAttribute('data-top5');
+        if (state.top5Tab === next) return;
+        state.top5Tab = next;
+        renderHome();
+      });
+    });
     Array.prototype.forEach.call(document.querySelectorAll('.week-card'), function (btn) {
       btn.addEventListener('click', function () { openSummary(btn.getAttribute('data-week')); });
     });
