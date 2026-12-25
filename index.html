@@ -635,11 +635,37 @@
     });
   }
 
+  var fromPopState = false;
+  var exitBackArmed = false;
+  var exitBackTimer = null;
+
+  function pushNav(screen) {
+    if (fromPopState) return;
+    try {
+      if (!history.state || history.state.screen !== screen) {
+        history.pushState({ screen: screen }, '');
+      }
+    } catch (e) {}
+  }
+
+  function goBackInApp() {
+    if (history.length > 1 && history.state && (history.state.screen === 'deductions' || history.state.screen === 'summary')) {
+      history.back();
+    } else if (state.home) {
+      renderHome();
+    } else {
+      renderLogin('');
+    }
+  }
+
   /* ============================ LOGIN ============================ */
 
   function renderLogin(msg) {
     state.screen = 'login';
     $('logoutBtn').classList.add('hidden');
+    if (!fromPopState) {
+      try { history.replaceState({ screen: 'login' }, ''); } catch (e) {}
+    }
     var savedId = getSavedId();
     var savedPin = getSavedPin();
     $('screen').innerHTML =
@@ -726,6 +752,7 @@
 
   function renderInitPin(uid) {
     state.screen = 'initPin';
+    pushNav('initPin');
     $('logoutBtn').classList.add('hidden');
     $('screen').innerHTML =
       '<div class="login-hero">' +
@@ -861,6 +888,7 @@
 
   function renderHome() {
     state.screen = 'home';
+    pushNav('home');
     var h = state.home;
     $('logoutBtn').classList.remove('hidden');
 
@@ -940,6 +968,7 @@
 
   function renderDeductions() {
     state.screen = 'deductions';
+    pushNav('deductions');
     var items = state.deductions || [];
     var html = '<div class="subhead"><button class="back-btn" type="button" id="backBtn">←</button><div class="subtitle"><small>DEDUCTION</small>차감내역' + (items.length ? ' ' + items.length + '건' : '') + '</div></div>';
 
@@ -963,7 +992,7 @@
     html += '<div class="deduct-notice">소명이 필요하면 관리자에게 문의 부탁드립니다.</div>';
 
     $('screen').innerHTML = html;
-    $('backBtn').addEventListener('click', renderHome);
+    $('backBtn').addEventListener('click', goBackInApp);
     Array.prototype.forEach.call(document.querySelectorAll('.deduct-row'), function (row) {
       row.addEventListener('click', function () {
         var item = row.parentNode;
@@ -1002,6 +1031,7 @@
 
   function renderSummary() {
     state.screen = 'summary';
+    pushNav('summary');
     var s = state.summary;
     var html = '<div class="subhead"><button class="back-btn" type="button" id="backBtn">←</button><div class="subtitle"><small>WEEKLY REPORT</small>주간 정산 요약</div></div>';
 
@@ -1041,7 +1071,7 @@
     html += '<div class="foot-note">※ 0원 항목은 자동으로 숨겨집니다.</div>';
 
     $('screen').innerHTML = html;
-    $('backBtn').addEventListener('click', renderHome);
+    $('backBtn').addEventListener('click', goBackInApp);
     window.scrollTo(0, 0);
   }
 
@@ -1061,7 +1091,42 @@
     });
   }
 
+  window.addEventListener('popstate', function (ev) {
+    fromPopState = true;
+    try {
+      var st = ev.state;
+      if (state.screen === 'deductions' || state.screen === 'summary') {
+        if (state.home) {
+          exitBackArmed = false;
+          renderHome();
+          return;
+        }
+      }
+      if (state.screen === 'initPin') {
+        renderLogin('');
+        return;
+      }
+      if (state.screen === 'home' && state.home) {
+        if (!exitBackArmed) {
+          exitBackArmed = true;
+          toast('뒤로가기를 한 번 더 누르면 앱이 종료됩니다.');
+          try { history.pushState({ screen: 'home' }, ''); } catch (e) {}
+          if (exitBackTimer) clearTimeout(exitBackTimer);
+          exitBackTimer = setTimeout(function () { exitBackArmed = false; }, 2200);
+          return;
+        }
+        return;
+      }
+      if (st && st.screen === 'login') {
+        renderLogin('');
+      }
+    } finally {
+      fromPopState = false;
+    }
+  });
+
   document.addEventListener('DOMContentLoaded', function () {
+    try { history.replaceState({ screen: 'login' }, ''); } catch (e) {}
     try { if (localStorage.getItem(INSTALLED_KEY) === '1' && !isStandalonePwa()) { /* 재방문: 버튼 유지 */ } } catch (e) {}
     $('logoutBtn').addEventListener('click', function () {
       doLogout();
