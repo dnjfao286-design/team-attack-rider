@@ -628,16 +628,31 @@
 
   /* GitHub Pages(PWA) → Apps Script Web App JSON API
      text/plain POST 라 preflight 없이 GAS 302 리다이렉트를 통과한다. */
+  var API_TIMEOUT_MS = 30000;
   function callServer(fn, args) {
-    return fetch(API_URL, {
+    var opts = {
       method: 'POST',
       redirect: 'follow',
       cache: 'no-store',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action: fn, payload: riderApiPayload(fn, args), client: 'pwa' })
-    }).then(function (res) {
+    };
+    var timer = null;
+    try {
+      if (typeof AbortController === 'function') {
+        var controller = new AbortController();
+        opts.signal = controller.signal;
+        timer = setTimeout(function () { try { controller.abort(); } catch (e) {} }, API_TIMEOUT_MS);
+      }
+    } catch (e) {}
+    function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
+    return fetch(API_URL, opts).then(function (res) {
       return res.text();
+    }, function (err) {
+      clearTimer();
+      throw err;
     }).then(function (text) {
+      clearTimer();
       var data;
       try { data = JSON.parse(text); } catch (e) { throw new Error('BAD_RESPONSE'); }
       return data;
@@ -677,10 +692,22 @@
     } catch (e) {}
   }
 
-  /* 새로고침(F5·당겨서 새로고침)에도 로그인 유지 — 탭/세션 동안만 보관하는 sessionStorage */
+  /* v13: 새로고침·탭 닫고 재접속·홈 화면 앱 재실행에도 로그인 유지 — localStorage 에 보관.
+     지우는 곳은 '로그아웃' 버튼(doLogout)과 명확한 인증 실패(isAuthFailReason) 뿐이다. */
   function getSession() {
     try {
-      var raw = sessionStorage.getItem(SESSION_KEY);
+      var raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) {
+        /* v12 이하에서 sessionStorage 에 있던 세션은 최초 1회 localStorage 로 옮기고 정리 */
+        try {
+          var legacy = sessionStorage.getItem(SESSION_KEY);
+          if (legacy) {
+            localStorage.setItem(SESSION_KEY, legacy);
+            sessionStorage.removeItem(SESSION_KEY);
+            raw = legacy;
+          }
+        } catch (e2) {}
+      }
       if (!raw) return null;
       var o = JSON.parse(raw);
       if (!o || !o.userId || !o.pin) return null;
@@ -688,13 +715,20 @@
     } catch (e) { return null; }
   }
   function saveSession(uid, pin) {
-    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ userId: uid, pin: pin })); } catch (e) {}
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ userId: uid, pin: pin }));
+      try { sessionStorage.removeItem(SESSION_KEY); } catch (e2) {}
+    } catch (e) {}
   }
   function clearSession() {
-    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (e2) {}
   }
+  /* 명확한 인증 실패일 때만 세션을 지운다. ERROR·SHEET_ERROR·네트워크 실패는 세션 유지 */
   function isAuthFailReason(reason) {
-    return reason === 'WRONG_PIN' || reason === 'BLOCKED' || reason === 'LOCKED';
+    return reason === 'WRONG_PIN' || reason === 'INVALID_PIN' || reason === 'BLOCKED' || reason === 'LOCKED' ||
+      reason === 'NEED_INIT' || reason === 'NO_ID' || reason === 'NO_PIN' || reason === 'NOT_FOUND' ||
+      reason === 'ADMIN_NOT_ALLOWED' || reason === 'UNAUTHORIZED';
   }
 
   function setMsg(text, ok) {
@@ -1493,7 +1527,7 @@
     callServer('getRiderDeductions', [state.userId, state.pin]).then(function (res) {
       hideLoading();
       if (!res || !res.ok) {
-        if (res && (res.reason === 'NEED_INIT' || res.reason === 'WRONG_PIN' || res.reason === 'LOCKED' || res.reason === 'BLOCKED')) {
+        if (res && isAuthFailReason(res.reason)) {
           doLogout();
           renderLogin(res.message || '다시 로그인해 주세요.');
           return;
@@ -1576,7 +1610,7 @@
     callServer('getRiderSummary', [state.userId, state.pin, weekLabel]).then(function (res) {
       hideLoading();
       if (!res || !res.ok) {
-        if (res && (res.reason === 'NEED_INIT' || res.reason === 'WRONG_PIN' || res.reason === 'LOCKED' || res.reason === 'BLOCKED')) {
+        if (res && isAuthFailReason(res.reason)) {
           doLogout();
           renderLogin(res.message || '다시 로그인해 주세요.');
           return;
@@ -1698,10 +1732,36 @@
     }
   });
 
-  /* v12 SWR: 뒤에서 조용히 최신 getRiderHome 을 받아 저장하고, 보고 있던 화면만 부드럽게 갱신 */
+  /* v13: 일시 오류(네트워크·타임아웃·서버 ERROR) 화면.
+     로그인 세션은 그대로 두고 '다시 시도' 또는 '다른 계정으로 로그인'만 제공한다. */
+  function renderRetry(msg) {
+    state.screen = 'retry';
+    $('logoutBtn').classList.add('hidden');
+    $('screen').innerHTML =
+      '<div class="login-hero">' +
+        '<img class="hero-logo" src="' + esc(logoSrc()) + '" alt="팀어택 로고">' +
+        '<div class="hero-eyebrow">TEAM ATTACK</div>' +
+        '<div class="hero-title">기사 정산 조회</div>' +
+        '<div class="hero-sub">생각대로 송파중앙 · 기사 전용</div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<p class="hint">' + esc(msg || '연결이 잠시 느려 정보를 불러오지 못했어요.') + '<br>로그인 상태는 그대로 유지되고 있어요.</p>' +
+        '<button id="retryBtn" class="primary-btn" type="button">다시 시도</button>' +
+        '<button id="retryLogout" class="link-btn" type="button">다른 계정으로 로그인</button>' +
+      '</div>';
+    $('retryBtn').addEventListener('click', function () {
+      var s = getSession();
+      if (s) autoLogin(s); else renderLogin('');
+    });
+    $('retryLogout').addEventListener('click', function () { doLogout(); renderLogin(''); });
+  }
+
+  /* v13 SWR: 뒤에서 조용히 최신 getRiderHome 을 받아 저장하고, 보고 있던 화면만 부드럽게 갱신.
+     인증 실패일 때만 세션을 지우고 로그인 화면으로 보낸다.
+     일시 오류·타임아웃에서는 세션을 절대 지우지 않되, 실패했다는 사실은 반드시 알린다. */
   function fetchHomeFresh(sess, silent) {
     if (!silent) showLoading('불러오는 중…');
-    callServer('getRiderHome', [sess.userId, sess.pin]).then(function (home) {
+    return callServer('getRiderHome', [sess.userId, sess.pin]).then(function (home) {
       if (!silent) hideLoading();
       if (home && home.ok) {
         var wasHome = (state.screen === 'home');
@@ -1709,6 +1769,7 @@
         state.pin = sess.pin;
         state.home = home;
         state.fromCache = false;
+        saveSession(sess.userId, sess.pin);
         saveHomeCache(sess.userId, home);
         syncPushIdentity();
         if (!silent || wasHome) {
@@ -1721,20 +1782,47 @@
       }
       var reason = home && home.reason;
       if (reason === 'NEED_INIT') {
+        clearSession();
+        clearHomeCache();
+        state.userId = ''; state.pin = ''; state.home = null;
         renderInitPin(sess.userId);
         return;
       }
-      if (isAuthFailReason(reason)) { clearSession(); clearHomeCache(); clearPushIdentity(); }
-      if (silent) {
-        toast((home && home.message) || '최신 정보를 불러오지 못했어요.');
-        if (isAuthFailReason(reason)) renderLogin((home && home.message) || '다시 로그인해 주세요.');
+      if (isAuthFailReason(reason)) {
+        clearSession(); clearHomeCache(); clearPushIdentity();
+        state.userId = ''; state.pin = ''; state.home = null;
+        renderLogin((home && home.message) || '다시 로그인해 주세요.');
         return;
       }
-      renderLogin((home && home.message) || '다시 로그인해 주세요.');
+      /* 일시 오류(ERROR·SHEET_ERROR 등): 세션 유지 */
+      var emsg = (home && home.message) || '최신 정보를 불러오지 못했어요.';
+      if (silent) { toast(emsg); return; }
+      var cachedOk = loadHomeCache(sess.userId);
+      if (cachedOk && cachedOk.home && cachedOk.home.ok) {
+        state.userId = sess.userId;
+        state.pin = sess.pin;
+        state.home = cachedOk.home;
+        state.fromCache = true;
+        renderHome();
+        toast(emsg);
+        return;
+      }
+      renderRetry(emsg);
     }).catch(function () {
       if (!silent) hideLoading();
+      /* 네트워크 오류·타임아웃: 세션 유지 */
       if (silent) { toast('네트워크가 느려 지난 화면을 보여드리고 있어요.'); return; }
-      renderLogin('네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+      var cachedOk = loadHomeCache(sess.userId);
+      if (cachedOk && cachedOk.home && cachedOk.home.ok) {
+        state.userId = sess.userId;
+        state.pin = sess.pin;
+        state.home = cachedOk.home;
+        state.fromCache = true;
+        renderHome();
+        toast('네트워크가 느려 지난 화면을 보여드리고 있어요.');
+        return;
+      }
+      renderRetry('네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
     });
   }
 
@@ -1762,8 +1850,11 @@
       renderLogin('');
     });
     var sess = getSession();
-    if (sess) autoLogin(sess);
-    else renderLogin('');
+    if (sess) {
+      /* 새로고침 후 첫 화면: 뒤로가기 한 번에 로그인 화면이 뜨지 않도록 현재 히스토리를 home 으로 */
+      try { history.replaceState({ screen: 'home' }, ''); } catch (e3) {}
+      autoLogin(sess);
+    } else renderLogin('');
   });
 })();
 </script>
