@@ -378,6 +378,7 @@
   .cancel-badge{ border-radius:12px; padding:10px 12px; font-size:13px; font-weight:800; line-height:1.4; }
   .cancel-badge.ok{ background:rgba(22,163,74,.18); color:#86EFAC; border:1px solid rgba(22,163,74,.35); }
   .cancel-badge.info{ background:rgba(59,130,246,.18); color:#93C5FD; border:1px solid rgba(59,130,246,.35); }
+  .cancel-badge.warn{ background:#FEF2F2; color:#DC2626; border:1.5px solid #FECACA; font-weight:900; box-shadow:0 0 0 3px rgba(220,38,38,.16); }
 
   .panel{
     background:var(--card); border-radius:20px; padding:15px 15px;
@@ -442,12 +443,17 @@
     background:var(--card); border-radius:22px; padding:14px 13px 12px;
     box-shadow:var(--shadow); border:1px solid rgba(226,232,240,.7); margin-bottom:14px;
   }
+  .mission-card.success{ border-color:#10B981; background:linear-gradient(180deg,#ECFDF5 0%,#FFFFFF 48%); box-shadow:0 1px 2px rgba(16,185,129,.10), 0 8px 24px rgba(16,185,129,.14); }
+  .mission-card.failed{ border-color:#FECACA; background:linear-gradient(180deg,#FEF2F2 0%,#FFFFFF 54%); box-shadow:0 1px 2px rgba(239,68,68,.10), 0 8px 24px rgba(239,68,68,.14); }
+  .mission-card.success .sec-title .num{ background:#D1FAE5; color:#047857; }
+  .mission-card.failed .sec-title .num{ background:#FEE2E2; color:#DC2626; }
   .mission-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:5px; }
   .mission-badge{
     display:inline-flex; align-items:center; font-size:10.5px; font-weight:900; letter-spacing:-.1px;
     padding:4px 9px; border-radius:999px; background:#EEF2F7; color:#475569; white-space:nowrap;
   }
-  .mission-badge.success{ background:#DCFCE7; color:#15803D; border:1px solid #86EFAC; }
+  .mission-badge.success{ background:#ECFDF5; color:#047857; border:1px solid #10B981; }
+  .mission-badge.failed{ background:#FEE2E2; color:#DC2626; border:1px solid #EF4444; }
   .mission-sub{ margin:0 2px 2px; font-size:11.5px; font-weight:700; color:#475569; }
   .mission-period{ margin:0 2px 9px; font-size:11px; font-weight:700; color:#64748B; }
   .mission-grid{ display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
@@ -470,8 +476,10 @@
   .mday.today .mday-val{ color:#1D4ED8; }
   .mday.future{ border-style:dashed; background:#FAFBFC; }
   .mday.future .mday-val{ color:#94A3B8; font-weight:800; }
-  .mday.past{ background:#F1F5F9; }
-  .mday.past .mday-val{ color:#64748B; }
+  .mday.past{ background:#FEF2F2; border-color:#FECACA; }
+  .mday.past .mday-lbl{ color:#EF4444; }
+  .mday.past .mday-val{ color:#DC2626; }
+  .mday.past .mday-val small{ color:#F87171; }
 </style>
 </head>
 <body>
@@ -495,6 +503,7 @@
 
   var SAVED_ID_KEY = 'teamattack_saved_id';
   var SAVED_PIN_KEY = 'teamattack_saved_pin';
+  var SESSION_KEY = 'teamattack_session';
   var state = {
     userId: '',
     pin: '',
@@ -598,6 +607,26 @@
       if (pin) localStorage.setItem(SAVED_PIN_KEY, pin);
       else localStorage.removeItem(SAVED_PIN_KEY);
     } catch (e) {}
+  }
+
+  /* 새로고침(F5·당겨서 새로고침)에도 로그인 유지 — 탭/세션 동안만 보관하는 sessionStorage */
+  function getSession() {
+    try {
+      var raw = sessionStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      if (!o || !o.userId || !o.pin) return null;
+      return { userId: String(o.userId), pin: String(o.pin) };
+    } catch (e) { return null; }
+  }
+  function saveSession(uid, pin) {
+    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ userId: uid, pin: pin })); } catch (e) {}
+  }
+  function clearSession() {
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+  }
+  function isAuthFailReason(reason) {
+    return reason === 'WRONG_PIN' || reason === 'BLOCKED' || reason === 'LOCKED';
   }
 
   function setMsg(text, ok) {
@@ -826,6 +855,7 @@
         state.pin = pin;
         state.home = home;
         if (state.savePinPref) setSavedPin(pin);
+        saveSession(uid, pin);
         renderHome();
       });
     }).catch(function () {
@@ -892,6 +922,7 @@
         state.userId = uid;
         state.pin = p1;
         state.home = home;
+        saveSession(uid, p1);
         renderHome();
         toast('PIN이 설정되었습니다. 환영합니다!');
       });
@@ -948,10 +979,18 @@
     var days = mission.days || [];
     if (!days.length) return '';
     var goal = mission.goalDays || 5;
-    var badge = mission.success
-      ? '<span class="mission-badge success">🎉 미션 성공!</span>'
-      : '<span class="mission-badge">달성 ' + fmtNum(mission.achievedCount || 0) + ' / ' + goal + '일</span>';
-    var html = '<div class="mission-card" id="missionCard">' +
+    var isClosed = mission.isClosed === true;
+    var isFailed = isClosed && !mission.success;
+    var badge;
+    if (mission.success) {
+      badge = '<span class="mission-badge success">🎉 미션 성공!</span>';
+    } else if (isFailed) {
+      badge = '<span class="mission-badge failed">미션 실패 (' + fmtNum(mission.achievedCount || 0) + '/' + goal + '일)</span>';
+    } else {
+      badge = '<span class="mission-badge">달성 ' + fmtNum(mission.achievedCount || 0) + ' / ' + goal + '일</span>';
+    }
+    var cardCls = 'mission-card' + (mission.success ? ' success' : (isFailed ? ' failed' : ''));
+    var html = '<div class="' + cardCls + '" id="missionCard">' +
       '<div class="mission-head">' +
         '<div class="sec-title"><span class="num">MISSION</span>지사 주간 미션</div>' +
         badge +
@@ -982,7 +1021,7 @@
       '</div>';
     }
     html += '</div>' +
-      '<div class="kpi-footnote">확정된 날은 일정산, 오늘은 실시간 추정치 기준</div>' +
+      '<div class="kpi-footnote">' + (isClosed ? '일정산 확정 기준' : '확정된 날은 일정산, 오늘은 실시간 추정치 기준') + '</div>' +
     '</div>';
     return html;
   }
@@ -1151,16 +1190,15 @@
 
     var html = '';
     html += '<div class="greet"><div class="greet-name">' + esc(h.user.userId) + '<small>님</small></div><div class="greet-tag">TEAM ATTACK RIDER</div></div>';
-    html += shortcutHtml();
+    html += renderMission(h.mission);
+    html += renderRealtime(h.realtime);
+    html += renderTodayTop5(h.realtime);
+    html += renderWeeklyStats(h.weekly);
 
     if (h.deductCount > 0) {
       html += '<button id="deductBtn" class="deduct-btn" type="button">' + ICON.alert + '<span>차감내역 ' + h.deductCount + '건 확인</span></button>';
     }
 
-    html += renderRealtime(h.realtime);
-    html += renderTodayTop5(h.realtime);
-    html += renderMission(h.mission);
-    html += renderWeeklyStats(h.weekly);
     html += renderTop5(h, h.weekly);
 
     html += '<div class="sec-head"><div class="sec-title"><span class="num">WEEKLY</span>주간 정산내역</div></div>';
@@ -1178,6 +1216,7 @@
       html += '<div class="empty">정산 내역이 없습니다.</div>';
     }
 
+    html += shortcutHtml();
     $('screen').innerHTML = html;
     bindShortcut();
     if ($('deductBtn')) $('deductBtn').addEventListener('click', openDeductions);
@@ -1318,8 +1357,14 @@
     html += '<div class="sum-hero">' +
       '<div class="sum-top"><div class="sum-name">' + esc(s.user.userId) + '</div><span class="week-pill">' + esc(s.weekLabel) + ' 정산서</span></div>' +
       '<div class="sum-count">총 <b>' + s.totalOrders + '건</b> · 취소 <b>' + s.cancelCount + '건</b></div>' +
-      '<div class="cancel-badge ' + (s.cancelLevel === 'ok' ? 'ok' : 'info') + '">' + (s.cancelLevel === 'ok' ? '✓ ' : 'ⓘ ') + esc(s.cancelMsg) + '</div>' +
+      (function () {
+        var lv = (s.cancelLevel === 'ok' || s.cancelLevel === 'warn') ? s.cancelLevel : 'info';
+        var mark = lv === 'ok' ? '✓ ' : (lv === 'warn' ? '⚠ ' : 'ⓘ ');
+        return '<div class="cancel-badge ' + lv + '">' + mark + esc(s.cancelMsg) + '</div>';
+      })() +
       '</div>';
+
+    html += renderMission(s.mission);
 
     if (s.segments && s.segments.length) {
       html += '<div class="panel"><div class="panel-title">수행 구간</div><div class="seg-grid">';
@@ -1358,6 +1403,7 @@
   /* ============================ LOGOUT ============================ */
 
   function doLogout() {
+    clearSession();
     state.userId = '';
     state.pin = '';
     state.home = null;
@@ -1405,6 +1451,32 @@
     }
   });
 
+  function autoLogin(sess) {
+    state.userId = sess.userId;
+    state.pin = sess.pin;
+    showLoading('불러오는 중…');
+    callServer('getRiderHome', [sess.userId, sess.pin]).then(function (home) {
+      hideLoading();
+      if (home && home.ok) {
+        state.userId = sess.userId;
+        state.pin = sess.pin;
+        state.home = home;
+        renderHome();
+        return;
+      }
+      var reason = home && home.reason;
+      if (reason === 'NEED_INIT') {
+        renderInitPin(sess.userId);
+        return;
+      }
+      if (isAuthFailReason(reason)) clearSession();
+      renderLogin((home && home.message) || '다시 로그인해 주세요.');
+    }).catch(function () {
+      hideLoading();
+      renderLogin('네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     try { history.replaceState({ screen: 'login' }, ''); } catch (e) {}
     try { if (localStorage.getItem(INSTALLED_KEY) === '1' && !isStandalonePwa()) { /* 재방문: 버튼 유지 */ } } catch (e) {}
@@ -1412,7 +1484,9 @@
       doLogout();
       renderLogin('');
     });
-    renderLogin('');
+    var sess = getSession();
+    if (sess) autoLogin(sess);
+    else renderLogin('');
   });
 })();
 </script>
