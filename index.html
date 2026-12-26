@@ -215,6 +215,13 @@
   .kpi-diff.up{ background:#FDECEA; color:var(--red-dark); }
   .kpi-diff.down{ background:#E3EEFF; color:#1D4ED8; }
   .kpi-diff.flat{ background:#E2E8F0; color:#475569; }
+  .kpi-rank{
+    display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:900;
+    padding:3px 8px; border-radius:999px; background:#E0EAFF; color:#1D4ED8;
+    letter-spacing:-.1px; white-space:nowrap;
+  }
+  .kpi-rank b{ font-weight:900; }
+  .kpi-rank.r1{ background:linear-gradient(180deg,#FFF6DB 0%,#FFFDF6 100%); color:#92400E; border:1px solid #FCD34D; }
   .kpi-empty{ border:1.5px dashed #CBD5E1; border-radius:16px; padding:22px 10px; text-align:center; background:#F8FAFC; }
   .kpi-empty b{ display:block; font-size:15px; font-weight:900; color:#334155; letter-spacing:-.2px; }
   .kpi-empty span{ display:block; margin-top:5px; font-size:12px; font-weight:700; color:#64748B; }
@@ -872,6 +879,35 @@
     return '<span class="kpi-diff flat">– 0</span>';
   }
 
+  function rankFoot(rt) {
+    if (!rt || !rt.firstDoneEst || rt.firstDoneEst <= 0) return '';
+    var gap = rt.gapToFirst === null || rt.gapToFirst === undefined ? null : Math.max(0, Math.round(Number(rt.gapToFirst)));
+    if (gap === null || isNaN(gap)) return '';
+    if (gap <= 0) return '<span class="kpi-rank r1">👑 현재 1위</span>';
+    return '<span class="kpi-rank">1위까지 <b>' + fmtNum(gap) + '건</b></span>';
+  }
+
+  function renderTodayTop5(rt) {
+    var list = (rt && rt.todayTop5) || [];
+    if (!list.length) return '';
+    var stamp = (rt.date ? rt.date + ' · ' : '') + (rt.todayTop5At || rt.updatedAt || '');
+    var html = '<div class="top5-card" id="todayTop5Card">' +
+      '<div class="top5-head">' +
+        '<div class="sec-title"><span class="num">LIVE</span>오늘 실시간 TOP 5 <span class="sec-badge" style="margin-left:4px;">익명</span></div>' +
+      '</div>' +
+      (stamp ? '<div class="top5-period">' + esc(stamp) + ' 기준</div>' : '') +
+      '<div class="top5-row">';
+    for (var i = 0; i < list.length && i < 5; i++) {
+      var r = list[i];
+      var cls = 'top5-item' + (i < 3 ? ' r' + (i + 1) : '');
+      html += '<div class="' + cls + '"><span class="rk">' + esc(r.rank) + '위</span><b>' + fmtNum(r.doneEst) + '건</b></div>';
+    }
+    html += '</div>' +
+      '<div class="kpi-footnote">오늘 실시간 수집 기준 · 완료 추정 건수</div>' +
+      '</div>';
+    return html;
+  }
+
   function renderRealtime(rt) {
     rt = rt || { hasData: false, note: '송파중앙 실시간 현황' };
     var tab = state.rtTab === 'week' ? 'week' : 'today';
@@ -939,12 +975,11 @@
         '<div class="kpi-tile done">' +
           '<div class="kpi-label"><i></i>실시간 완료</div>' +
           '<div class="kpi-num">' + fmtNum(rt.completed) + '<span class="unit">건</span></div>' +
-          '<div class="kpi-foot">직전 대비 ' + diffBadge(rt.completedDiff) + '</div>' +
+          '<div class="kpi-foot">' + rankFoot(rt) + '</div>' +
         '</div>' +
         '<div class="kpi-tile cancel">' +
           '<div class="kpi-label"><i></i>실시간 취소</div>' +
           '<div class="kpi-num">' + fmtNum(rt.cancelled) + '<span class="unit">건</span></div>' +
-          '<div class="kpi-foot">직전 대비 ' + diffBadge(rt.cancelledDiff) + '</div>' +
         '</div>' +
       '</div>' +
       '<div class="kpi-footnote">' + esc(rt.note || '송파중앙 실시간 현황') + '</div>' +
@@ -1038,6 +1073,7 @@
     }
 
     html += renderRealtime(h.realtime);
+    html += renderTodayTop5(h.realtime);
     html += renderWeeklyStats(h.weekly);
     html += renderTop5(h, h.weekly);
 
@@ -1097,6 +1133,7 @@
         return;
       }
       state.deductions = res.items || [];
+      state.deductPeriod = res.period || '';
       renderDeductions();
     }).catch(function () {
       hideLoading();
@@ -1125,6 +1162,9 @@
     pushNav('deductions');
     var items = state.deductions || [];
     var html = '<div class="subhead"><button class="back-btn" type="button" id="backBtn">←</button><div class="subtitle"><small>DEDUCTION</small>차감내역' + (items.length ? ' ' + items.length + '건' : '') + '</div></div>';
+    if (state.deductPeriod) {
+      html += '<div class="top5-period" style="margin:-8px 2px 10px;">이번 주 실적 기간 기준 · ' + esc(state.deductPeriod) + '</div>';
+    }
 
     if (!items.length) {
       html += '<div class="empty">차감 내역이 없습니다.</div>';
