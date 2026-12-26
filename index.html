@@ -379,6 +379,7 @@
   .cancel-badge.ok{ background:rgba(22,163,74,.18); color:#86EFAC; border:1px solid rgba(22,163,74,.35); }
   .cancel-badge.info{ background:rgba(59,130,246,.18); color:#93C5FD; border:1px solid rgba(59,130,246,.35); }
   .cancel-badge.warn{ background:#FEF2F2; color:#DC2626; border:1.5px solid #FECACA; font-weight:900; box-shadow:0 0 0 3px rgba(220,38,38,.16); }
+  .cancel-badge.exception{ background:#FFFBEB; color:#B45309; border:1px solid #FCD34D; font-weight:900; box-shadow:0 0 0 3px rgba(245,158,11,.18); }
 
   .panel{
     background:var(--card); border-radius:20px; padding:15px 15px;
@@ -447,6 +448,12 @@
   .mission-card.failed{ border-color:#FECACA; background:linear-gradient(180deg,#FEF2F2 0%,#FFFFFF 54%); box-shadow:0 1px 2px rgba(239,68,68,.10), 0 8px 24px rgba(239,68,68,.14); }
   .mission-card.success .sec-title .num{ background:#D1FAE5; color:#047857; }
   .mission-card.failed .sec-title .num{ background:#FEE2E2; color:#DC2626; }
+  .mission-card.exception{ border-color:#F59E0B; background:#FFFBEB; box-shadow:0 1px 2px rgba(245,158,11,.10), 0 8px 24px rgba(245,158,11,.16); }
+  .mission-card.exception .sec-title .num{ background:#FEF3C7; color:#B45309; }
+  .mission-card.exception .mday.past{ background:#FFFBEB; border-color:#FDE68A; }
+  .mission-card.exception .mday.past .mday-lbl{ color:#B45309; }
+  .mission-card.exception .mday.past .mday-val{ color:#92400E; }
+  .mission-card.exception .mday.past .mday-val small{ color:#D97706; }
   .mission-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:5px; }
   .mission-badge{
     display:inline-flex; align-items:center; font-size:10.5px; font-weight:900; letter-spacing:-.1px;
@@ -454,8 +461,10 @@
   }
   .mission-badge.success{ background:#ECFDF5; color:#047857; border:1px solid #10B981; }
   .mission-badge.failed{ background:#FEE2E2; color:#DC2626; border:1px solid #EF4444; }
+  .mission-badge.exception{ background:#FEF3C7; color:#B45309; border:1px solid #FCD34D; }
   .mission-sub{ margin:0 2px 2px; font-size:11.5px; font-weight:700; color:#475569; }
   .mission-period{ margin:0 2px 9px; font-size:11px; font-weight:700; color:#64748B; }
+  .mission-exception-note{ margin:9px 1px 2px; padding:9px 10px; border-radius:11px; background:#FEF3C7; border:1px solid #FCD34D; color:#92400E; font-size:11.5px; font-weight:800; line-height:1.5; letter-spacing:-.1px; }
   .mission-grid{ display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
   .mday{
     border-radius:10px; padding:6px 0 6px; text-align:center; background:#F8FAFC; border:1px solid #E8EDF4;
@@ -980,16 +989,19 @@
     if (!days.length) return '';
     var goal = mission.goalDays || 5;
     var isClosed = mission.isClosed === true;
-    var isFailed = isClosed && !mission.success;
+    var isException = mission.exceptionPaid === true && !mission.success;
+    var isFailed = isClosed && !mission.success && !isException;
     var badge;
     if (mission.success) {
       badge = '<span class="mission-badge success">🎉 미션 성공!</span>';
+    } else if (isException) {
+      badge = '<span class="mission-badge exception">예외 지급 (' + fmtNum(mission.achievedCount || 0) + '/' + goal + '일)</span>';
     } else if (isFailed) {
       badge = '<span class="mission-badge failed">미션 실패 (' + fmtNum(mission.achievedCount || 0) + '/' + goal + '일)</span>';
     } else {
       badge = '<span class="mission-badge">달성 ' + fmtNum(mission.achievedCount || 0) + ' / ' + goal + '일</span>';
     }
-    var cardCls = 'mission-card' + (mission.success ? ' success' : (isFailed ? ' failed' : ''));
+    var cardCls = 'mission-card' + (mission.success ? ' success' : (isException ? ' exception' : (isFailed ? ' failed' : '')));
     var html = '<div class="' + cardCls + '" id="missionCard">' +
       '<div class="mission-head">' +
         '<div class="sec-title"><span class="num">MISSION</span>지사 주간 미션</div>' +
@@ -1021,6 +1033,7 @@
       '</div>';
     }
     html += '</div>' +
+      (isException && mission.exceptionNote ? '<div class="mission-exception-note">★ ' + esc(mission.exceptionNote) + '</div>' : '') +
       '<div class="kpi-footnote">' + (isClosed ? '일정산 확정 기준' : '확정된 날은 일정산, 오늘은 실시간 추정치 기준') + '</div>' +
     '</div>';
     return html;
@@ -1358,8 +1371,8 @@
       '<div class="sum-top"><div class="sum-name">' + esc(s.user.userId) + '</div><span class="week-pill">' + esc(s.weekLabel) + ' 정산서</span></div>' +
       '<div class="sum-count">총 <b>' + s.totalOrders + '건</b> · 취소 <b>' + s.cancelCount + '건</b></div>' +
       (function () {
-        var lv = (s.cancelLevel === 'ok' || s.cancelLevel === 'warn') ? s.cancelLevel : 'info';
-        var mark = lv === 'ok' ? '✓ ' : (lv === 'warn' ? '⚠ ' : 'ⓘ ');
+        var lv = (s.cancelLevel === 'ok' || s.cancelLevel === 'warn' || s.cancelLevel === 'exception') ? s.cancelLevel : 'info';
+        var mark = lv === 'ok' ? '✓ ' : (lv === 'warn' ? '⚠ ' : (lv === 'exception' ? '★ ' : 'ⓘ '));
         return '<div class="cancel-badge ' + lv + '">' + mark + esc(s.cancelMsg) + '</div>';
       })() +
       '</div>';
