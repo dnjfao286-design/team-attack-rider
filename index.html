@@ -489,7 +489,64 @@
   .mday.past .mday-lbl{ color:#EF4444; }
   .mday.past .mday-val{ color:#DC2626; }
   .mday.past .mday-val small{ color:#F87171; }
+
+  /* ---------- v12: OneSignal 푸시 배너 ---------- */
+  .push-banner{
+    background:linear-gradient(135deg,#0F172A 0%,#1E293B 72%,#27303F 100%); color:#fff;
+    border-radius:18px; padding:13px 14px; margin:0 0 12px;
+    box-shadow:0 8px 22px rgba(15,23,42,.18); border:1px solid rgba(255,255,255,.08);
+  }
+  .push-banner .pb-row{ display:flex; align-items:center; gap:10px; }
+  .push-banner .pb-ic{
+    flex:none; width:34px; height:34px; border-radius:11px; background:rgba(229,57,53,.24);
+    display:flex; align-items:center; justify-content:center; font-size:17px;
+  }
+  .push-banner .pb-txt{ flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.3; }
+  .push-banner .pb-txt b{ font-size:13.5px; font-weight:900; letter-spacing:-.2px; }
+  .push-banner .pb-txt span{ font-size:11.5px; color:#94A3B8; margin-top:2px; }
+  .push-banner .pb-btn{
+    flex:none; border:none; border-radius:999px; padding:9px 13px; font-size:12.5px; font-weight:900;
+    background:var(--red); color:#fff; box-shadow:0 4px 12px rgba(229,57,53,.38);
+  }
+  .push-banner .pb-btn:active{ background:var(--red-dark); }
+  .push-banner .pb-ios{
+    margin-top:9px; padding-top:8px; border-top:1px solid rgba(255,255,255,.12);
+    font-size:11.5px; color:#FCD34D; line-height:1.45;
+  }
+  .push-banner .pb-deny{ margin-top:8px; font-size:11.5px; color:#FCA5A5; line-height:1.45; }
+
+  /* ---------- v12: SWR 지난 화면 표시 ---------- */
+  .stale-note{
+    margin:0 2px 10px; font-size:11.5px; font-weight:800; color:#64748B;
+    display:flex; align-items:center; gap:6px;
+  }
+  .stale-note::before{
+    content:""; width:8px; height:8px; border-radius:50%; background:#F59E0B;
+    animation:stalePulse 1s ease-in-out infinite;
+  }
+  @keyframes stalePulse{ 0%,100%{ opacity:.35; } 50%{ opacity:1; } }
+
+  /* ---------- v12: 카톡 인앱 외부 브라우저 열기 ---------- */
+  .os-pill.kakao{ background:#FEE500; color:#3C1E1E; }
+  .kakao-open-btn{
+    width:100%; margin:10px 0 2px; padding:12px 14px; border:none; border-radius:12px;
+    background:#FEE500; color:#3C1E1E; font-size:13.5px; font-weight:900;
+  }
+  .kakao-open-btn:active{ filter:brightness(.94); }
 </style>
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+<script>
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  OneSignalDeferred.push(async function (OneSignal) {
+    try {
+      await OneSignal.init({
+        appId: 'dbaf1f37-27d4-4ed2-9366-93d201be9c8b',
+        serviceWorkerParam: { scope: '/team-attack-rider/push/onesignal/' },
+        serviceWorkerPath: 'team-attack-rider/push/onesignal/OneSignalSDKWorker.js'
+      });
+    } catch (e) {}
+  });
+</script>
 </head>
 <body>
 <header class="topbar">
@@ -520,9 +577,11 @@
     home: null,
     summary: null,
     deductions: null,
-    savePref: false
+    savePref: false,
+    fromCache: false
   };
   var toastTimer = null;
+  var keepHomeScroll = false;
 
   var ICON = {
     shortcut: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M12 12.5v5M9.5 15h5"/></svg>',
@@ -682,6 +741,31 @@
     toast('팀어택 앱이 설치되었습니다. 홈 화면에서 열어 보세요!');
   });
 
+  function isKakaoTalk() {
+    return /KAKAOTALK/i.test(navigator.userAgent || '');
+  }
+  function isAndroidDevice() {
+    return /Android/i.test(navigator.userAgent || '');
+  }
+
+  /* v12: 카톡 인앱 브라우저 → 외부 브라우저(크롬/사파리)로 현재 페이지 열기
+     kakaotalk://web/openExternal?url=... 를 먼저 시도하고,
+     안드로이드에서 전환이 안 되면 intent:// 로 Chrome 을 직접 연다. */
+  function openInExternalBrowser() {
+    var url = location.href;
+    try { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(url); } catch (e) {}
+    if (isAndroidDevice()) {
+      setTimeout(function () {
+        try {
+          if (!document.hidden) {
+            var noScheme = url.replace(/^https?:\/\//, '');
+            location.href = 'intent://' + noScheme + '#Intent;scheme=https;package=com.android.chrome;end';
+          }
+        } catch (e2) {}
+      }, 900);
+    }
+  }
+
   function refreshInstallUi() {
     var box = $('shortcutBox');
     if (!box) return;
@@ -690,25 +774,37 @@
     var pill = $('shortcutPill');
     var body = $('shortcutBody');
     var androidRow = $('guideAndroid');
-    var ready = !!deferredInstallPrompt;
+    var ready = !!deferredInstallPrompt && !isKakaoTalk();
     if (btn) btn.classList.toggle('install-ready', ready);
     if (pill) pill.classList.toggle('hidden', !ready);
     if (androidRow) androidRow.classList.toggle('hide', ready);
     if (body && ready) body.classList.remove('open');
   }
 
+  /* v12: display-mode 가 standalone 이 아닌 동안 항상 최하단에 '📲 앱 설치 (홈 화면에 추가)' 카드 표시
+     - 카톡 인앱: 본문 펼침 + '크롬/사파리로 열기' 버튼 + 안내
+     - 크롬(설치 프롬프트 가능): 탭 시 바로 설치 팝업
+     - 그 외(사파리 등): 공유 → 홈 화면에 추가 안내 */
   function shortcutHtml() {
     if (isStandalonePwa()) return '';
-    var ready = !!deferredInstallPrompt;
-    return '<div class="shortcut" id="shortcutBox">' +
-      '<button class="shortcut-btn' + (ready ? ' install-ready' : '') + '" type="button" id="shortcutToggle" aria-expanded="false">' +
+    var kakao = isKakaoTalk();
+    var ready = !!deferredInstallPrompt && !kakao;
+    var h = '<div class="shortcut' + (kakao ? ' open' : '') + '" id="shortcutBox">' +
+      '<button class="shortcut-btn' + (ready ? ' install-ready' : '') + '" type="button" id="shortcutToggle" aria-expanded="' + (kakao ? 'true' : 'false') + '">' +
         '<span class="ic">' + ICON.down + '</span>' +
-        '<span>앱 설치</span>' +
+        '<span>📲 앱 설치 (홈 화면에 추가)</span>' +
         '<span class="install-pill' + (ready ? '' : ' hidden') + '" id="shortcutPill">탭하면 바로 설치</span>' +
         '<span class="chev">' + ICON.chev + '</span>' +
       '</button>' +
-      '<div class="shortcut-body" id="shortcutBody">' +
-        '<div class="os-row' + (ready ? ' hide' : '') + '" id="guideAndroid">' +
+      '<div class="shortcut-body" id="shortcutBody">';
+    if (kakao) {
+      h += '<div class="os-row">' +
+          '<span class="os-pill kakao">카톡</span>' +
+          '<div class="os-lines"><span>카톡에서는 설치·푸시 알림이 막혀 있어요. 위 버튼으로 외부 브라우저에서 열어 주세요!</span></div>' +
+        '</div>' +
+        '<button type="button" class="kakao-open-btn" id="kakaoOpenBtn">크롬/사파리로 열기</button>';
+    }
+    h += '<div class="os-row' + (ready ? ' hide' : '') + '" id="guideAndroid">' +
           '<span class="os-pill">ANDROID</span>' +
           '<div class="os-lines">' +
             '<span>크롬 오른쪽 위 <b>⋮</b> → <b>앱 설치</b> (또는 <b>홈 화면에 추가</b>)</span>' +
@@ -724,6 +820,7 @@
         '</div>' +
       '</div>' +
     '</div>';
+    return h;
   }
 
   function bindShortcut() {
@@ -731,6 +828,13 @@
     var box = $('shortcutBox');
     if (!btn || !box) return;
     refreshInstallUi();
+    var kakaoBtn = $('kakaoOpenBtn');
+    if (kakaoBtn) {
+      kakaoBtn.addEventListener('click', function (ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        openInExternalBrowser();
+      });
+    }
     btn.addEventListener('click', function () {
       // 1) 안드로이드 크롬/삼성인터넷: 설치 팝업을 탭 즉시 띄운다
       if (deferredInstallPrompt) {
@@ -757,6 +861,124 @@
       var open = box.classList.toggle('open');
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
+  }
+
+  /* ============================ OneSignal 웹 푸시 (v12) ============================ */
+  var pushGranted = false;
+  var pushDenied = false;
+
+  function withOneSignal(fn) {
+    if (!window.OneSignalDeferred) return;
+    window.OneSignalDeferred.push(function (OneSignal) {
+      try { fn(OneSignal); } catch (e) {}
+    });
+  }
+
+  function initPushSdk() {
+    if (!window.OneSignalDeferred) return;
+    withOneSignal(function (OneSignal) {
+      try {
+        var perm = !!(OneSignal.Notifications && OneSignal.Notifications.permission);
+        pushGranted = perm;
+        if (!perm && window.Notification && Notification.permission === 'denied') pushDenied = true;
+        if (OneSignal.Notifications && OneSignal.Notifications.addEventListener) {
+          OneSignal.Notifications.addEventListener('permissionChange', function (granted) {
+            pushGranted = !!granted;
+            pushDenied = !granted && !!(window.Notification && Notification.permission === 'denied');
+            refreshPushBanner();
+          });
+        }
+        refreshPushBanner();
+        syncPushIdentity();
+      } catch (e) {}
+    });
+  }
+
+  function pushBannerHtml() {
+    if (pushGranted) return '';
+    var ios = isIosDevice() && !isStandalonePwa();
+    return '<div id="pushBanner" class="push-banner">' +
+      '<div class="pb-row">' +
+        '<span class="pb-ic">🔔</span>' +
+        '<div class="pb-txt"><b>차감·중요 알림 받기</b><span>새 차감내역·운행 소식을 휴대폰으로 바로 받아요.</span></div>' +
+        '<button type="button" class="pb-btn" id="pushAllowBtn">알림 받기</button>' +
+      '</div>' +
+      (ios ? '<div class="pb-ios">아이폰은 홈 화면에 추가해야 푸시 알림을 받을 수 있어요.</div>' : '') +
+      (pushDenied ? '<div class="pb-deny">알림이 차단되어 있어요. 브라우저 주소창 왼쪽 설정에서 알림을 허용해 주세요.</div>' : '') +
+      '</div>';
+  }
+
+  function refreshPushBanner() {
+    var el = $('pushBanner');
+    if (!el) return;
+    if (pushGranted) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+  }
+
+  function bindPushBanner() {
+    var btn = $('pushAllowBtn');
+    if (btn) btn.addEventListener('click', requestPushPermission);
+    refreshPushBanner();
+  }
+
+  function requestPushPermission() {
+    if (!window.OneSignalDeferred) { toast('알림 기능을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
+    withOneSignal(async function (OneSignal) {
+      try {
+        var ok = await OneSignal.Notifications.requestPermission();
+        pushGranted = !!ok;
+        pushDenied = false;
+        refreshPushBanner();
+        if (ok) {
+          syncPushIdentity();
+          toast('알림 구독이 완료되었습니다!');
+        } else if (window.Notification && Notification.permission === 'denied') {
+          pushDenied = true;
+          refreshPushBanner();
+        } else {
+          toast('알림 권한이 허용되지 않았습니다.');
+        }
+      } catch (e) { toast('알림 권한 요청에 실패했습니다.'); }
+    });
+  }
+
+  function syncPushIdentity() {
+    var uid = state.userId;
+    if (!uid) return;
+    withOneSignal(async function (OneSignal) {
+      try {
+        await OneSignal.login('rider:' + uid);
+        await OneSignal.User.addTags({ role: 'rider', user_id: String(uid) });
+      } catch (e) {}
+    });
+  }
+
+  function clearPushIdentity() {
+    withOneSignal(function (OneSignal) {
+      try { OneSignal.logout(); } catch (e) {}
+    });
+  }
+
+  /* ============================ SWR 캐시 (v12) ============================ */
+  var HOME_CACHE_KEY = 'teamattack_home_cache';
+
+  function loadHomeCache(uid) {
+    try {
+      var raw = localStorage.getItem(HOME_CACHE_KEY);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      if (!o || !o.home || !o.home.ok || String(o.userId) !== String(uid)) return null;
+      return o;
+    } catch (e) { return null; }
+  }
+  function saveHomeCache(uid, home) {
+    try {
+      if (!uid || !home || !home.ok) return;
+      localStorage.setItem(HOME_CACHE_KEY, JSON.stringify({ v: 12, userId: uid, savedAt: Date.now(), home: home }));
+    } catch (e) {}
+  }
+  function clearHomeCache() {
+    try { localStorage.removeItem(HOME_CACHE_KEY); } catch (e) {}
   }
 
   var fromPopState = false;
@@ -863,8 +1085,11 @@
         state.userId = uid;
         state.pin = pin;
         state.home = home;
+        state.fromCache = false;
         if (state.savePinPref) setSavedPin(pin);
         saveSession(uid, pin);
+        saveHomeCache(uid, home);
+        syncPushIdentity();
         renderHome();
       });
     }).catch(function () {
@@ -931,7 +1156,10 @@
         state.userId = uid;
         state.pin = p1;
         state.home = home;
+        state.fromCache = false;
         saveSession(uid, p1);
+        saveHomeCache(uid, home);
+        syncPushIdentity();
         renderHome();
         toast('PIN이 설정되었습니다. 환영합니다!');
       });
@@ -1202,6 +1430,8 @@
     $('logoutBtn').classList.remove('hidden');
 
     var html = '';
+    if (state.fromCache) html += '<div class="stale-note" id="staleNote">지난 화면 · 최신 정보 갱신 중…</div>';
+    html += pushBannerHtml();
     html += '<div class="greet"><div class="greet-name">' + esc(h.user.userId) + '<small>님</small></div><div class="greet-tag">TEAM ATTACK RIDER</div></div>';
     html += renderMission(h.mission);
     html += renderRealtime(h.realtime);
@@ -1232,6 +1462,7 @@
     html += shortcutHtml();
     $('screen').innerHTML = html;
     bindShortcut();
+    bindPushBanner();
     if ($('deductBtn')) $('deductBtn').addEventListener('click', openDeductions);
     Array.prototype.forEach.call(document.querySelectorAll('[data-rt]'), function (btn) {
       btn.addEventListener('click', function () {
@@ -1252,7 +1483,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('.week-card'), function (btn) {
       btn.addEventListener('click', function () { openSummary(btn.getAttribute('data-week')); });
     });
-    window.scrollTo(0, 0);
+    if (keepHomeScroll) { keepHomeScroll = false; } else { window.scrollTo(0, 0); }
   }
 
   /* ============================ DEDUCTIONS ============================ */
@@ -1417,11 +1648,14 @@
 
   function doLogout() {
     clearSession();
+    clearHomeCache();
+    clearPushIdentity();
     state.userId = '';
     state.pin = '';
     state.home = null;
     state.summary = null;
     state.deductions = null;
+    state.fromCache = false;
   }
 
   if ('serviceWorker' in navigator) {
@@ -1464,17 +1698,25 @@
     }
   });
 
-  function autoLogin(sess) {
-    state.userId = sess.userId;
-    state.pin = sess.pin;
-    showLoading('불러오는 중…');
+  /* v12 SWR: 뒤에서 조용히 최신 getRiderHome 을 받아 저장하고, 보고 있던 화면만 부드럽게 갱신 */
+  function fetchHomeFresh(sess, silent) {
+    if (!silent) showLoading('불러오는 중…');
     callServer('getRiderHome', [sess.userId, sess.pin]).then(function (home) {
-      hideLoading();
+      if (!silent) hideLoading();
       if (home && home.ok) {
+        var wasHome = (state.screen === 'home');
         state.userId = sess.userId;
         state.pin = sess.pin;
         state.home = home;
-        renderHome();
+        state.fromCache = false;
+        saveHomeCache(sess.userId, home);
+        syncPushIdentity();
+        if (!silent || wasHome) {
+          var sy = window.scrollY || 0;
+          keepHomeScroll = true;
+          renderHome();
+          if (silent) window.scrollTo(0, sy);
+        }
         return;
       }
       var reason = home && home.reason;
@@ -1482,17 +1724,39 @@
         renderInitPin(sess.userId);
         return;
       }
-      if (isAuthFailReason(reason)) clearSession();
+      if (isAuthFailReason(reason)) { clearSession(); clearHomeCache(); clearPushIdentity(); }
+      if (silent) {
+        toast((home && home.message) || '최신 정보를 불러오지 못했어요.');
+        if (isAuthFailReason(reason)) renderLogin((home && home.message) || '다시 로그인해 주세요.');
+        return;
+      }
       renderLogin((home && home.message) || '다시 로그인해 주세요.');
     }).catch(function () {
-      hideLoading();
+      if (!silent) hideLoading();
+      if (silent) { toast('네트워크가 느려 지난 화면을 보여드리고 있어요.'); return; }
       renderLogin('네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
     });
+  }
+
+  function autoLogin(sess) {
+    state.userId = sess.userId;
+    state.pin = sess.pin;
+    var cached = loadHomeCache(sess.userId);
+    if (cached && cached.home && cached.home.ok) {
+      // SWR: 마지막 성공 화면을 0.1초 만에 먼저 보여 주고 → 뒤에서 조용히 최신으로 갱신
+      state.home = cached.home;
+      state.fromCache = true;
+      renderHome();
+      fetchHomeFresh(sess, true);
+      return;
+    }
+    fetchHomeFresh(sess, false);
   }
 
   document.addEventListener('DOMContentLoaded', function () {
     try { history.replaceState({ screen: 'login' }, ''); } catch (e) {}
     try { if (localStorage.getItem(INSTALLED_KEY) === '1' && !isStandalonePwa()) { /* 재방문: 버튼 유지 */ } } catch (e) {}
+    initPushSdk();
     $('logoutBtn').addEventListener('click', function () {
       doLogout();
       renderLogin('');
