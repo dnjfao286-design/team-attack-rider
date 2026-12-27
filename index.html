@@ -533,6 +533,17 @@
     background:#FEE500; color:#3C1E1E; font-size:13.5px; font-weight:900;
   }
   .kakao-open-btn:active{ filter:brightness(.94); }
+  /* ---------- v15: 최근 업데이트 상단 배지 (하나만 크게) ---------- */
+  .upd-pill{
+    display:flex; align-items:center; gap:8px;
+    margin:2px 2px 12px; padding:11px 14px; border-radius:14px;
+    background:#FFFFFF; border:1.5px solid #E2E8F0;
+    box-shadow:0 4px 14px rgba(15,23,42,.08);
+    color:var(--ink); font-size:15px; font-weight:800; letter-spacing:-.2px;
+  }
+  .upd-pill .upd-ic{ font-size:16px; line-height:1; }
+  .upd-pill .upd-lb{ color:var(--muted); }
+  .upd-pill .upd-time{ margin-left:auto; color:var(--red); font-size:15px; font-weight:900; letter-spacing:-.1px; }
 </style>
 <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
 <script>
@@ -1224,15 +1235,25 @@
     return '<span class="kpi-rank">1위까지 <b>' + fmtNum(gap) + '건</b></span>';
   }
 
+  /* v15: 최근 업데이트 배지 — 홈 화면 맨 위에 하나만 크게 */
+  function topUpdatePillHtml(rt) {
+    rt = rt || {};
+    var t = rt.updatedAt ? String(rt.updatedAt).trim() : '';
+    if (!t) return '';
+    var md = '';
+    var m = String(rt.date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) md = m[2] + '/' + m[3];
+    return '<div class="upd-pill" id="topUpdPill"><span class="upd-ic">🕒</span>' +
+      '<span class="upd-lb">최근 업데이트</span><b class="upd-time">' + esc((md ? md + ' ' : '') + t) + '</b></div>';
+  }
+
   function renderTodayTop5(rt) {
     var list = (rt && rt.todayTop5) || [];
     if (!list.length) return '';
-    var stamp = (rt.date ? rt.date + ' · ' : '') + (rt.todayTop5At || rt.updatedAt || '');
     var html = '<div class="top5-card" id="todayTop5Card">' +
       '<div class="top5-head">' +
         '<div class="sec-title"><span class="num">LIVE</span>오늘 실시간 TOP 5 <span class="sec-badge" style="margin-left:4px;">익명</span></div>' +
       '</div>' +
-      (stamp ? '<div class="top5-period">' + esc(stamp) + ' 기준</div>' : '') +
       '<div class="top5-row">';
     for (var i = 0; i < list.length && i < 5; i++) {
       var r = list[i];
@@ -1363,13 +1384,11 @@
         '</div>' +
       '</div>';
     }
-    var timeTxt = rt.updatedAt ? (rt.updatedAt + ' 기준') : '업데이트';
     return '<div class="kpi-card">' +
       '<div class="kpi-head">' +
         '<div class="kpi-title-wrap"><span class="eyebrow">LIVE</span><span class="kpi-title">실시간 현황</span><span class="beta-badge">BETA</span></div>' +
         tabsHtml +
       '</div>' +
-      '<div class="top5-period" style="margin:-2px 2px 8px;display:flex;align-items:center;gap:6px;"><span class="live-dot"></span><span>' + esc(rt.date ? (rt.date + ' · ' + timeTxt) : timeTxt) + '</span></div>' +
       '<div class="kpi-grid">' +
         '<div class="kpi-tile done">' +
           '<div class="kpi-label"><i></i>실시간 완료</div>' +
@@ -1413,7 +1432,7 @@
           '<span class="wstat-diff ' + diffCls + '">' + esc(diffTxt) + '</span>' +
         '</div>' +
       '</div>' +
-      (weekly.upload ? '<div class="wstat-foot">일정산 기준 · 업데이트 ' + esc(weekly.upload) + '</div>' : '') +
+      '<div class="wstat-foot">일정산 기준</div>' +
     '</div>';
   }
 
@@ -1450,9 +1469,6 @@
     } else {
       html += '<div class="empty">랭킹 정보가 없습니다.</div>';
     }
-    if (weekly && weekly.has && weekly.upload) {
-      html += '<div class="upload-line">일정산 업로드 <b>' + esc(weekly.upload) + '</b></div>';
-    }
     html += '</div>';
     return html;
   }
@@ -1467,6 +1483,8 @@
     if (state.fromCache) html += '<div class="stale-note" id="staleNote">지난 화면 · 최신 정보 갱신 중…</div>';
     html += pushBannerHtml();
     html += '<div class="greet"><div class="greet-name">' + esc(h.user.userId) + '<small>님</small></div><div class="greet-tag">TEAM ATTACK RIDER</div></div>';
+    // v15: 최근 업데이트 시각 — 홈 화면 맨 위에 하나만 크게 (아래 카드들의 작은 시각 문구는 제거)
+    html += topUpdatePillHtml(h.realtime);
     html += renderMission(h.mission);
     html += renderRealtime(h.realtime);
     html += renderTodayTop5(h.realtime);

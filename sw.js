@@ -1,5 +1,5 @@
-/* 팀어택 쿠팡정산 PWA v14 서비스 워커 — 네트워크 우선, 오프라인 최소 대응 */
-var CACHE_NAME = 'team-attack-rider-v14';
+/* 팀어택 쿠팡정산 PWA v15 서비스 워커 — 네트워크 우선, 오프라인 최소 대응 */
+var CACHE_NAME = 'team-attack-rider-v15';
 var PRECACHE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', function (event) {
