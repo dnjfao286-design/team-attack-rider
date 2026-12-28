@@ -552,8 +552,10 @@
     try {
       await OneSignal.init({
         appId: 'dbaf1f37-27d4-4ed2-9366-93d201be9c8b',
+        serviceWorkerOverrideForTypical: true,
+        path: '/',
         serviceWorkerParam: { scope: '/team-attack-rider/push/onesignal/' },
-        serviceWorkerPath: '/team-attack-rider/push/onesignal/OneSignalSDKWorker.js'
+        serviceWorkerPath: 'team-attack-rider/push/onesignal/OneSignalSDKWorker.js'
       });
     } catch (e) {}
   });
@@ -908,9 +910,18 @@
     });
   }
 
-  /* ============================ OneSignal 웹 푸시 (v12) ============================ */
-  var pushGranted = false;
-  var pushDenied = false;
+  /* ============================ OneSignal 웹 푸시 (v17: 정확한 상태 표시·재시도·안내) ============================ */
+  var pushSt = {
+    sdk: false,        // OneSignal 초기화 콜백이 돌았는지
+    perm: 'default',   // 브라우저 Notification.permission (권한의 정본)
+    optedIn: false,    // OneSignal 구독 여부
+    subId: '',
+    busy: false,
+    error: '',         // 마지막 구독 오류 안내
+    timedOut: false    // SDK 로드 실패(12초) 추정
+  };
+  var pushSdkTimer = null;
+  var pushBusyTimer = null;
 
   function withOneSignal(fn) {
     if (!window.OneSignalDeferred) return;
@@ -919,71 +930,232 @@
     });
   }
 
+  function browserPushPerm() {
+    try {
+      if (!('Notification' in window)) return 'unsupported';
+      return window.Notification.permission || 'default';
+    } catch (e) { return 'unsupported'; }
+  }
+
+  function isPushSubscribed() {
+    return pushSt.perm === 'granted' && !!pushSt.optedIn;
+  }
+
+  function syncPushState() {
+    pushSt.perm = browserPushPerm();
+    refreshPushBanner();
+  }
+
+  function readPushFromSdk(OneSignal) {
+    pushSt.sdk = true;
+    pushSt.timedOut = false;
+    pushSt.perm = browserPushPerm();
+    try {
+      var ps = OneSignal && OneSignal.User && OneSignal.User.PushSubscription;
+      if (ps) {
+        pushSt.optedIn = !!ps.optedIn;
+        pushSt.subId = ps.id || '';
+      }
+    } catch (e) {}
+    refreshPushBanner();
+  }
+
   function initPushSdk() {
-    if (!window.OneSignalDeferred) return;
+    pushSt.perm = browserPushPerm();
+    // 폰 설정(브라우저·앱 알림 권한)을 바꾸고 앱으로 돌아왔을 때도 항상 최신 권한을 다시 읽는다
+    window.addEventListener('focus', syncPushState);
+    window.addEventListener('pageshow', syncPushState);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) syncPushState(); });
+    if (!window.OneSignalDeferred) { pushSt.timedOut = true; refreshPushBanner(); return; }
+    pushSdkTimer = setTimeout(function () {
+      if (!pushSt.sdk) { pushSt.timedOut = true; refreshPushBanner(); }
+    }, 12000);
     withOneSignal(function (OneSignal) {
+      try { clearTimeout(pushSdkTimer); } catch (e) {}
       try {
-        var perm = !!(OneSignal.Notifications && OneSignal.Notifications.permission);
-        pushGranted = perm;
-        if (!perm && window.Notification && Notification.permission === 'denied') pushDenied = true;
         if (OneSignal.Notifications && OneSignal.Notifications.addEventListener) {
-          OneSignal.Notifications.addEventListener('permissionChange', function (granted) {
-            pushGranted = !!granted;
-            pushDenied = !granted && !!(window.Notification && Notification.permission === 'denied');
-            refreshPushBanner();
+          OneSignal.Notifications.addEventListener('permissionChange', function () {
+            pushSt.perm = browserPushPerm();
+            readPushFromSdk(OneSignal);
           });
         }
-        refreshPushBanner();
-        syncPushIdentity();
+        if (OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.addEventListener) {
+          OneSignal.User.PushSubscription.addEventListener('change', function () {
+            readPushFromSdk(OneSignal);
+          });
+        }
       } catch (e) {}
+      readPushFromSdk(OneSignal);
+      syncPushIdentity();
     });
   }
 
-  function pushBannerHtml() {
-    if (pushGranted) return '';
+  function pushBannerInnerHtml() {
+    var perm = browserPushPerm();
     var ios = isIosDevice() && !isStandalonePwa();
-    return '<div id="pushBanner" class="push-banner">' +
-      '<div class="pb-row">' +
-        '<span class="pb-ic">🔔</span>' +
-        '<div class="pb-txt"><b>차감·중요 알림 받기</b><span>새 차감내역·운행 소식을 휴대폰으로 바로 받아요.</span></div>' +
-        '<button type="button" class="pb-btn" id="pushAllowBtn">알림 받기</button>' +
-      '</div>' +
-      (ios ? '<div class="pb-ios">아이폰은 홈 화면에 추가해야 푸시 알림을 받을 수 있어요.</div>' : '') +
-      (pushDenied ? '<div class="pb-deny">알림이 차단되어 있어요. 브라우저 주소창 왼쪽 설정에서 알림을 허용해 주세요.</div>' : '') +
-      '</div>';
+    var kakao = isKakaoTalk();
+    var iosNote = ios ? '<div class="pb-ios">아이폰은 홈 화면에 추가한 뒤에 푸시 알림을 받을 수 있어요.</div>' : '';
+
+    if (perm === 'unsupported') {
+      return '<div class="pb-row"><span class="pb-ic">🔔</span>' +
+        '<div class="pb-txt"><b>이 브라우저는 알림을 지원하지 않아요</b><span>크롬·사파리에서 열어 알림을 켜 주세요.</span></div></div>' + iosNote;
+    }
+
+    if (perm === 'denied') {
+      return '<div class="pb-row"><span class="pb-ic">🔕</span>' +
+        '<div class="pb-txt"><b>알림이 차단되어 있어요</b><span>브라우저 설정에서 이 사이트 알림을 ‘허용’으로 바꿔 주세요.</span></div>' +
+        '<button type="button" class="pb-btn" id="pushAllowBtn">다시 확인</button></div>' +
+        '<div class="pb-deny">' +
+          (kakao
+            ? '카톡 안에서는 알림을 켤 수 없어요. 맨 아래 <b>크롬/사파리로 열기</b>를 누른 뒤 다시 시도해 주세요.'
+            : '주소창 왼쪽 아이콘(🔒/슬라이더) → <b>권한</b> → <b>알림</b> → <b>허용</b><br>' +
+              '또는 크롬 설정 → <b>사이트 설정</b> → <b>알림</b> → <b>dnjfao286-design.github.io</b> → 허용<br>' +
+              '홈 화면 앱이면 <b>앱 정보 → 알림</b>도 함께 켜져 있어야 해요.') +
+        '</div>' + iosNote;
+    }
+
+    if (perm === 'granted' && !pushSt.optedIn) {
+      // SDK가 아직 상태를 확인하는 중이면 배너를 잠깐 띄우지 않는다 (이미 구독 중일 수 있음)
+      if (!pushSt.sdk && !pushSt.timedOut && !pushSt.busy) return '';
+      var sub = pushSt.busy ? '알림 구독을 연결하는 중…'
+        : (pushSt.timedOut ? '알림 기능을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'
+          : '알림 권한은 허용됐어요. 구독 연결만 한 번 더 눌러 주세요.');
+      return '<div class="pb-row"><span class="pb-ic">🔔</span>' +
+        '<div class="pb-txt"><b>알림 구독 연결하기</b><span>' + esc(sub) + '</span></div>' +
+        '<button type="button" class="pb-btn" id="pushAllowBtn">' + (pushSt.busy ? '연결 중…' : '구독 연결') + '</button></div>' +
+        (pushSt.error ? '<div class="pb-deny">' + esc(pushSt.error) + '</div>' : '') + iosNote;
+    }
+
+    return '<div class="pb-row"><span class="pb-ic">🔔</span>' +
+      '<div class="pb-txt"><b>차감·중요 알림 받기</b><span>새 차감내역·운행 소식을 휴대폰으로 바로 받아요.</span></div>' +
+      '<button type="button" class="pb-btn" id="pushAllowBtn">알림 받기</button></div>' + iosNote;
+  }
+
+  function pushBannerHtml() {
+    var inner = isPushSubscribed() ? '' : pushBannerInnerHtml();
+    return '<div id="pushBanner" class="push-banner' + (inner ? '' : ' hidden') + '">' + inner + '</div>';
+  }
+
+  function bindPushBannerBtn() {
+    var btn = $('pushAllowBtn');
+    if (btn) btn.addEventListener('click', requestPushPermission);
   }
 
   function refreshPushBanner() {
     var el = $('pushBanner');
     if (!el) return;
-    if (pushGranted) { el.classList.add('hidden'); return; }
+    var inner = isPushSubscribed() ? '' : pushBannerInnerHtml();
+    if (!inner) { el.innerHTML = ''; el.classList.add('hidden'); return; }
+    el.innerHTML = inner;
     el.classList.remove('hidden');
+    bindPushBannerBtn();
   }
 
   function bindPushBanner() {
-    var btn = $('pushAllowBtn');
-    if (btn) btn.addEventListener('click', requestPushPermission);
     refreshPushBanner();
+    bindPushBannerBtn();
+  }
+
+  function pushSleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+
+  function readPushSubNow(OneSignal) {
+    try {
+      var ps = OneSignal && OneSignal.User && OneSignal.User.PushSubscription;
+      if (ps) {
+        pushSt.optedIn = !!ps.optedIn;
+        pushSt.subId = ps.id || '';
+      }
+    } catch (e) {}
+    pushSt.perm = browserPushPerm();
   }
 
   function requestPushPermission() {
-    if (!window.OneSignalDeferred) { toast('알림 기능을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
+    if (pushSt.busy) return;
+    if (!window.OneSignalDeferred) {
+      pushSt.timedOut = true; refreshPushBanner();
+      toast('알림 기능을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
+    pushSt.perm = browserPushPerm();
+    if (pushSt.perm === 'denied') {
+      refreshPushBanner();
+      toast('알림이 차단되어 있어요. 브라우저 설정에서 이 사이트 알림을 허용으로 바꿔 주세요.');
+      return;
+    }
+    if (pushSt.perm === 'unsupported') { toast('이 브라우저는 알림을 지원하지 않아요.'); return; }
+
+    pushSt.busy = true;
+    pushSt.error = '';
+    refreshPushBanner();
+    try { clearTimeout(pushBusyTimer); } catch (e) {}
+    pushBusyTimer = setTimeout(function () {
+      if (!pushSt.busy) return;
+      pushSt.busy = false;
+      pushSt.timedOut = true;
+      pushSt.error = '알림 서버 응답이 없어요. 잠시 후 다시 시도해 주세요.';
+      refreshPushBanner();
+    }, 25000);
+
     withOneSignal(async function (OneSignal) {
+      var errMsg = '';
       try {
-        var ok = await OneSignal.Notifications.requestPermission();
-        pushGranted = !!ok;
-        pushDenied = false;
-        refreshPushBanner();
-        if (ok) {
+        readPushSubNow(OneSignal);
+        // ① 브라우저 권한이 아직 없거나(기본), 권한은 있는데 구독이 안 붙은 경우 모두 requestPermission()이 구독 생성을 시도한다.
+        if (browserPushPerm() === 'default' || !pushSt.optedIn) {
+          try { await OneSignal.Notifications.requestPermission(); } catch (e) { errMsg = String((e && e.message) || e); }
+        }
+        readPushSubNow(OneSignal);
+
+        // ② 권한은 허용인데 구독이 안 붙었으면 optIn()으로 한 번 더 시도하고 잠깐 기다린다.
+        if (pushSt.perm === 'granted' && !pushSt.optedIn) {
+          try {
+            if (OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.optIn) {
+              await OneSignal.User.PushSubscription.optIn();
+            }
+          } catch (e) { if (!errMsg) errMsg = String((e && e.message) || e); }
+          for (var i = 0; i < 12 && !pushSt.optedIn; i++) {
+            await pushSleep(400);
+            readPushSubNow(OneSignal);
+          }
+        }
+
+        try { clearTimeout(pushBusyTimer); } catch (e) {}
+        pushSt.busy = false;
+        readPushSubNow(OneSignal);
+
+        if (isPushSubscribed()) {
+          pushSt.error = '';
+          refreshPushBanner();
           syncPushIdentity();
           toast('알림 구독이 완료되었습니다!');
-        } else if (window.Notification && Notification.permission === 'denied') {
-          pushDenied = true;
+        } else if (pushSt.perm === 'denied') {
           refreshPushBanner();
+          toast('알림이 차단되어 있어요. 브라우저 설정에서 이 사이트 알림을 허용으로 바꿔 주세요.');
+        } else if (pushSt.perm === 'default') {
+          refreshPushBanner();
+          toast('알림 권한을 허용해야 알림을 받을 수 있어요.');
+        } else if (pushSt.perm === 'granted') {
+          pushSt.error = '알림 권한은 켜져 있지만 구독 연결에 실패했어요.' + (errMsg ? ' (' + errMsg + ')' : '') + ' 잠시 후 [구독 연결]을 다시 눌러 주세요.';
+          refreshPushBanner();
+          toast('알림 권한은 켜져 있는데 구독 연결에 실패했어요. 다시 시도해 주세요.');
         } else {
-          toast('알림 권한이 허용되지 않았습니다.');
+          refreshPushBanner();
         }
-      } catch (e) { toast('알림 권한 요청에 실패했습니다.'); }
+      } catch (e) {
+        try { clearTimeout(pushBusyTimer); } catch (e2) {}
+        pushSt.busy = false;
+        readPushSubNow(OneSignal);
+        if (isPushSubscribed()) {
+          pushSt.error = '';
+          refreshPushBanner();
+          syncPushIdentity();
+          toast('알림 구독이 완료되었습니다!');
+          return;
+        }
+        pushSt.error = '알림 구독 오류: ' + String((e && e.message) || e);
+        refreshPushBanner();
+        toast('알림 설정 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요.');
+      }
     });
   }
 
@@ -1711,7 +1883,7 @@
   }
 
   /* ============================ v16: 서비스워커 자동 갱신 ============================ */
-  var BUILD_ID = 'team-attack-rider-v16';
+  var BUILD_ID = 'team-attack-rider-v17';
   var UPDATE_RELOAD_KEY = 'teamattack_sw_reload_guard';
   var swReg = null;
   var reloadingForUpdate = false;
