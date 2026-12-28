@@ -1710,11 +1710,74 @@
     state.fromCache = false;
   }
 
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function () {
-      try { navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {}); } catch (e) {}
-    });
+  /* ============================ v16: 서비스워커 자동 갱신 ============================ */
+  var BUILD_ID = 'team-attack-rider-v16';
+  var UPDATE_RELOAD_KEY = 'teamattack_sw_reload_guard';
+  var swReg = null;
+  var reloadingForUpdate = false;
+  var lastVerCheck = 0;
+
+  function autoReloadForUpdate(targetCache) {
+    if (reloadingForUpdate) return;
+    // 무한 새로고침 방지: 같은 대상 버전으로 이미 한 번 새로고침했으면 5분간 반복하지 않는다
+    try {
+      var now = Date.now();
+      var raw = sessionStorage.getItem(UPDATE_RELOAD_KEY);
+      if (raw) {
+        var g = JSON.parse(raw);
+        if (g && g.cache === targetCache && (now - (g.at || 0)) < 300000) return;
+      }
+      sessionStorage.setItem(UPDATE_RELOAD_KEY, JSON.stringify({ cache: targetCache, at: now }));
+    } catch (e) {}
+    reloadingForUpdate = true;
+    if (swReg && swReg.update) { try { swReg.update(); } catch (e) {} }
+    setTimeout(function () { try { location.reload(); } catch (e) {} }, 80);
   }
+
+  function checkAppVersion(force) {
+    var now = Date.now();
+    if (!force && now - lastVerCheck < 20000) return;
+    lastVerCheck = now;
+    try {
+      fetch('./version.json?t=' + now, { cache: 'no-store' }).then(function (r) { return r && r.ok ? r.json() : null; }).then(function (j) {
+        if (!j || !j.cache) return;
+        if (j.cache === BUILD_ID) {
+          try { sessionStorage.removeItem(UPDATE_RELOAD_KEY); } catch (e) {}
+          return;
+        }
+        autoReloadForUpdate(j.cache);
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function initServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    var hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (hadController) autoReloadForUpdate('controllerchange:' + BUILD_ID);
+    });
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      if (e && e.data && e.data.type === 'TA_SW_ACTIVATED' && e.data.cache && e.data.cache !== BUILD_ID) {
+        autoReloadForUpdate(e.data.cache);
+      }
+    });
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).then(function (reg) {
+        swReg = reg;
+        try { reg.update(); } catch (e) {}
+        checkAppVersion(true);
+      }).catch(function () {});
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      if (swReg && swReg.update) { try { swReg.update(); } catch (e) {} }
+      checkAppVersion(false);
+    });
+    window.addEventListener('pageshow', function (e) { checkAppVersion(!!(e && e.persisted)); });
+    window.addEventListener('focus', function () { checkAppVersion(false); });
+  }
+
+  initServiceWorker();
 
   window.addEventListener('popstate', function (ev) {
     fromPopState = true;
