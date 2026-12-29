@@ -544,6 +544,44 @@
   .upd-pill .upd-ic{ font-size:16px; line-height:1; }
   .upd-pill .upd-lb{ color:var(--muted); }
   .upd-pill .upd-time{ margin-left:auto; color:var(--red); font-size:15px; font-weight:900; letter-spacing:-.1px; }
+  /* ---------- v19/v16: 상단 날씨 바 (송파구 삼전동) ---------- */
+  .wx-wrap{ max-width:520px; margin:0 auto; padding:12px 16px 0; }
+  .wx-bar{ display:flex; align-items:center; gap:8px; background:#fff; border:1.5px solid #E2E8F0; border-radius:18px; padding:8px 10px 8px 11px; box-shadow:var(--shadow-sm); cursor:pointer; }
+  .wx-bar:active{ background:#F8FAFC; }
+  .wx-bar.wx-alert{ background:#EFF6FF; border-color:#60A5FA; }
+  .wx-ic-box{ flex:none; width:26px; height:26px; display:flex; align-items:center; justify-content:center; }
+  .wx-main{ flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.22; }
+  .wx-line1{ font-size:13px; font-weight:900; color:var(--ink); letter-spacing:-.35px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .wx-line2{ font-size:11.5px; font-weight:800; color:var(--muted); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; letter-spacing:-.2px; }
+  .wx-bar.wx-alert .wx-line1{ color:#1E3A8A; }
+  .wx-bar.wx-alert .wx-line2{ color:#1D4ED8; }
+  .wx-arrow{ display:inline-block; font-size:9px; margin-left:2px; transform:translateY(-1px); }
+  .wx-radar{ flex:none; background:#0F172A; color:#FCD34D; font-size:12px; font-weight:900; border-radius:11px; padding:8px 11px; white-space:nowrap; letter-spacing:-.2px; }
+  .wx-bar.wx-alert .wx-radar{ background:#2563EB; color:#fff; }
+  .wx-panel{ margin-top:8px; background:#fff; border:1.5px solid #E2E8F0; border-radius:20px; padding:15px 14px 13px; box-shadow:var(--shadow); }
+  .wx-panel-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:9px; }
+  .wx-panel-title{ font-size:13.5px; font-weight:900; color:var(--ink); letter-spacing:-.2px; }
+  .wx-panel-upd{ font-size:11px; font-weight:800; color:var(--faint); white-space:nowrap; }
+  .wx-big-row{ display:flex; align-items:center; gap:16px; }
+  .wx-big-temp{ flex:none; font-size:30px; font-weight:800; letter-spacing:-1.2px; color:var(--ink); line-height:1.05; font-variant-numeric:tabular-nums; }
+  .wx-big-side{ flex:1; min-width:0; }
+  .wx-big-cond{ font-size:13px; font-weight:800; color:#334155; letter-spacing:-.2px; }
+  .wx-big-diff{ font-size:12px; font-weight:800; color:#0284C7; margin-top:4px; letter-spacing:-.2px; }
+  .wx-divider{ height:1px; background:var(--line-soft); margin:13px 0 11px; }
+  .wx-chips{ display:grid; grid-template-columns:repeat(4,1fr); gap:7px; }
+  .wx-chip{ background:#F1F5F9; border-radius:12px; padding:8px 3px 7px; text-align:center; min-width:0; }
+  .wx-chip span{ display:block; font-size:10px; font-weight:800; color:var(--muted); white-space:nowrap; }
+  .wx-chip b{ display:block; font-size:12.5px; font-weight:900; color:var(--ink); margin-top:2px; white-space:nowrap; letter-spacing:-.3px; }
+  .wx-hour-title{ font-size:11.5px; font-weight:900; color:var(--ink); margin:12px 0 7px; letter-spacing:-.2px; }
+  .wx-hours{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; }
+  .wx-hour{ border:1px solid #E2E8F0; border-radius:11px; padding:7px 1px 6px; text-align:center; background:#fff; min-width:0; overflow:hidden; }
+  .wx-h-time{ font-size:10px; font-weight:800; color:var(--muted); }
+  .wx-h-wx{ font-size:10.5px; font-weight:800; color:#334155; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; letter-spacing:-.3px; }
+  .wx-h-temp{ font-size:12.5px; font-weight:900; color:var(--ink); margin-top:1px; }
+  .wx-h-feel{ font-size:9px; font-weight:700; color:var(--faint); margin-top:1px; white-space:nowrap; letter-spacing:-.4px; }
+  .wx-h-feel.wx-pop-hi{ color:#2563EB; font-weight:800; }
+  .wx-radar-full{ display:block; margin-top:11px; background:#0F172A; color:#FCD34D; text-align:center; font-size:12.5px; font-weight:900; border-radius:12px; padding:11px 8px; letter-spacing:-.2px; }
+  .wx-radar-full:active{ opacity:.85; }
 </style>
 <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
 <script>
@@ -572,6 +610,10 @@
   </div>
   <button id="logoutBtn" class="logout-btn hidden" type="button">로그아웃</button>
 </header>
+<div id="wxWrap" class="wx-wrap hidden">
+  <div id="wxBar" class="wx-bar" role="button" tabindex="0" aria-expanded="false"></div>
+  <div id="wxPanel" class="wx-panel hidden"></div>
+</div>
 <main id="screen"></main>
 <div id="loading" class="loading hidden"><div class="spinner"></div><div id="loadingText" class="loading-text">불러오는 중…</div></div>
 <div id="toast" class="toast hidden"></div>
@@ -630,7 +672,7 @@
   var API_URL = 'https://script.google.com/macros/s/AKfycbyVchgoj_jIAMkh5IXEMmxZlIXwDzIdVmCLzgj5FxMPLW5Tj3zyLhQ0pg828dGqJFoc/exec';
 
   /* v18: 접속 로그용 앱 버전 · 기기 요약 · 다음 getRiderHome 호출에 1회만 실어 보낼 이벤트(LOGIN/APP_OPEN) */
-  var RIDER_APP_VER = '18';
+  var RIDER_APP_VER = '19';
   var pendingAccessEvent = '';
   function riderDeviceShort() {
     try {
@@ -1256,6 +1298,7 @@
   function renderLogin(msg) {
     state.screen = 'login';
     $('logoutBtn').classList.add('hidden');
+    wxHide();
     if (!fromPopState) {
       try { history.replaceState({ screen: 'login' }, ''); } catch (e) {}
     }
@@ -1352,6 +1395,7 @@
     state.screen = 'initPin';
     pushNav('initPin');
     $('logoutBtn').classList.add('hidden');
+    wxHide();
     $('screen').innerHTML =
       '<div class="login-hero">' +
         '<img class="hero-logo" src="' + esc(logoSrc()) + '" alt="팀어택 로고">' +
@@ -1682,6 +1726,8 @@
     pushNav('home');
     var h = state.home;
     $('logoutBtn').classList.remove('hidden');
+    wxShow();
+    wxEnsure();
 
     var html = '';
     if (state.fromCache) html += '<div class="stale-note" id="staleNote">지난 화면 · 최신 정보 갱신 중…</div>';
@@ -1915,7 +1961,7 @@
   }
 
   /* ============================ v16: 서비스워커 자동 갱신 ============================ */
-  var BUILD_ID = 'team-attack-rider-v18';
+  var BUILD_ID = 'team-attack-rider-v19';
   var UPDATE_RELOAD_KEY = 'teamattack_sw_reload_guard';
   var swReg = null;
   var reloadingForUpdate = false;
@@ -2022,6 +2068,7 @@
   function renderRetry(msg) {
     state.screen = 'retry';
     $('logoutBtn').classList.add('hidden');
+    wxHide();
     $('screen').innerHTML =
       '<div class="login-hero">' +
         '<img class="hero-logo" src="' + esc(logoSrc()) + '" alt="팀어택 로고">' +
@@ -2141,6 +2188,171 @@
       autoLogin(sess);
     } else renderLogin('');
   });
+  /* ============================ v19/v16: 상단 날씨 바 (송파구 삼전동) ============================ */
+  var WX_RADAR_URL = 'https://www.weather.go.kr/wgis-nuri/html/map.html?_1st=simple&_2nd=simple-pop&location=127.090016%2C37.493231&center=127.090016%2C37.493231&zoom=8.5&fold=on';
+  var WX_CACHE_KEY = 'teamattack_weather_v1';
+  var WX_TTL_MS = 900000;
+  var wxState = { data: null, open: false, fetchedAt: 0, cacheRead: false, inflight: false };
+
+  function wxTemp(v) {
+    var n = Number(v);
+    if (!isFinite(n)) return '--';
+    n = Math.round(n * 10) / 10;
+    if (n === 0) n = 0;
+    return String(n);
+  }
+  function wxNum(v) {
+    var n = Number(v);
+    if (!isFinite(n)) return '0';
+    return String(Math.round(n));
+  }
+  function wxIconSvg(kind, size) {
+    var k = (kind === 'cloud' || kind === 'rain' || kind === 'snow' || kind === 'fog') ? kind : 'clear';
+    var s = size || 26;
+    var head = '<svg class="wx-ic wx-ic-' + k + '" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" aria-hidden="true">';
+    if (k === 'clear') {
+      return head + '<circle cx="12" cy="12" r="5" fill="#F59E0B"/><g stroke="#F59E0B" stroke-width="2" stroke-linecap="round"><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.5 1.5M17.1 17.1l1.5 1.5M5.4 18.6l1.5-1.5M17.1 6.9l1.5-1.5"/></g></svg>';
+    }
+    if (k === 'cloud') {
+      return head + '<path d="M7.5 18.5h9.2a3.8 3.8 0 0 0 .5-7.56A5.6 5.6 0 0 0 6.4 10.2a4.2 4.2 0 0 0 1.1 8.3Z" fill="#94A3B8"/></svg>';
+    }
+    if (k === 'rain') {
+      return head + '<path d="M7.5 15.2h9.2a3.8 3.8 0 0 0 .5-7.56A5.6 5.6 0 0 0 6.4 6.9a4.2 4.2 0 0 0 1.1 8.3Z" fill="#64748B"/><g stroke="#2563EB" stroke-width="2" stroke-linecap="round"><path d="M8.5 18.2l-1 2.6M12.5 18.2l-1 2.6M16.5 18.2l-1 2.6"/></g></svg>';
+    }
+    if (k === 'snow') {
+      return head + '<g stroke="#60A5FA" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/></g><circle cx="12" cy="12" r="2.6" fill="#fff" stroke="#60A5FA" stroke-width="1.6"/></svg>';
+    }
+    return head + '<g stroke="#94A3B8" stroke-width="2" stroke-linecap="round"><path d="M4 8.5h12M7 12h13M4 15.5h11"/></g></svg>';
+  }
+  function wxLoadCache() {
+    if (wxState.cacheRead) return;
+    wxState.cacheRead = true;
+    try {
+      var raw = localStorage.getItem(WX_CACHE_KEY);
+      if (!raw) return;
+      var o = JSON.parse(raw);
+      if (!o || !o.data || o.data.ok !== true) return;
+      if (wxState.data) return;
+      wxState.data = o.data;
+      wxState.fetchedAt = Number(o.savedAt) || 0;
+    } catch (e) {}
+  }
+  function wxSaveCache() {
+    try {
+      localStorage.setItem(WX_CACHE_KEY, JSON.stringify({ savedAt: wxState.fetchedAt, data: wxState.data }));
+    } catch (e) {}
+  }
+  function wxChip(label, value) {
+    return '<div class="wx-chip"><span>' + esc(label) + '</span><b>' + esc(value) + '</b></div>';
+  }
+  function wxHourHtml(h) {
+    h = h || {};
+    var hi = Number(h.pop) >= 10;
+    return '<div class="wx-hour">' +
+      '<div class="wx-h-time">' + esc(h.time || '') + '</div>' +
+      '<div class="wx-h-wx">' + esc(h.weatherText || '') + '</div>' +
+      '<div class="wx-h-temp">' + esc(wxTemp(h.temp)) + '°</div>' +
+      '<div class="wx-h-feel' + (hi ? ' wx-pop-hi' : '') + '">체감 ' + esc(wxTemp(h.feelsLike)) + '° · ' + esc(wxNum(h.pop)) + '%</div>' +
+    '</div>';
+  }
+  function wxRender() {
+    try {
+      var wrap = $('wxWrap');
+      var bar = $('wxBar');
+      var panel = $('wxPanel');
+      if (!wrap || !bar || !panel) return;
+      var w = wxState.data;
+      if (!w || w.ok !== true) { wrap.classList.add('hidden'); return; }
+      var alertOn = !!w.alert;
+      var kindWord = w.weatherKind === 'snow' ? '눈' : (w.weatherKind === 'rain' ? '비' : '강수');
+      var line2 = String(w.diffText || '') + ' · ' + (alertOn ? (kindWord + ' ' + wxNum(w.popMax) + '% 주의') : ('강수 ' + wxNum(w.popMax) + '%'));
+      bar.className = 'wx-bar' + (alertOn ? ' wx-alert' : '');
+      bar.setAttribute('aria-expanded', wxState.open ? 'true' : 'false');
+      bar.innerHTML =
+        '<span class="wx-ic-box">' + wxIconSvg(w.weatherKind, 26) + '</span>' +
+        '<span class="wx-main">' +
+          '<span class="wx-line1">' + esc(w.area || '송파 삼전동') + ' ' + esc(wxTemp(w.temp)) + '°C (체감 ' + esc(wxTemp(w.feelsLike)) + '°C)</span>' +
+          '<span class="wx-line2">' + esc(line2) + '<span class="wx-arrow">' + (wxState.open ? '▲' : '▼') + '</span></span>' +
+        '</span>' +
+        '<a class="wx-radar" id="wxRadarBtn" href="' + esc(WX_RADAR_URL) + '" target="_blank" rel="noopener">레이더 영상</a>';
+      var diffNum = (Math.round(Number(w.diffYesterday || 0) * 10) / 10).toFixed(1);
+      var hours = w.hourly || [];
+      var hoursHtml = '';
+      for (var i = 0; i < hours.length; i++) hoursHtml += wxHourHtml(hours[i]);
+      panel.innerHTML =
+        '<div class="wx-panel-head"><span class="wx-panel-title">송파구 삼전동 날씨</span><span class="wx-panel-upd">' + esc(w.updatedAt || '') + ' 갱신</span></div>' +
+        '<div class="wx-big-row">' +
+          '<div class="wx-big-temp">' + esc(wxTemp(w.temp)) + '°C</div>' +
+          '<div class="wx-big-side">' +
+            '<div class="wx-big-cond">' + esc(w.weatherText || '') + ' · 체감 ' + esc(wxTemp(w.feelsLike)) + '°C</div>' +
+            '<div class="wx-big-diff">' + esc(w.diffText || '') + ' (' + esc(diffNum) + '°C)</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="wx-divider"></div>' +
+        '<div class="wx-chips">' +
+          wxChip('강수확률', wxNum(w.popMax) + '%') +
+          wxChip('바람', wxTemp(w.wind) + 'm/s') +
+          wxChip('습도', wxNum(w.humidity) + '%') +
+          wxChip('최저/최고', wxTemp(w.minTemp) + ' / ' + wxTemp(w.maxTemp) + '°') +
+        '</div>' +
+        '<div class="wx-hour-title">시간별 예보 (기온 · 체감 · 강수)</div>' +
+        '<div class="wx-hours">' + hoursHtml + '</div>' +
+        '<a class="wx-radar-full" href="' + esc(WX_RADAR_URL) + '" target="_blank" rel="noopener">기상청 레이더 영상 확인하기 (삼전동) →</a>';
+      panel.classList.toggle('hidden', !wxState.open);
+      wrap.classList.remove('hidden');
+      bar.onclick = function (ev) {
+        var t = ev && ev.target;
+        if (t && t.closest && t.closest('.wx-radar')) return;
+        wxToggle();
+      };
+      bar.onkeydown = function (ev) {
+        var k = ev && ev.key;
+        if (k !== 'Enter' && k !== ' ' && k !== 'Spacebar') return;
+        var t = ev && ev.target;
+        if (t && t.closest && t.closest('.wx-radar')) return;
+        if (ev.preventDefault) ev.preventDefault();
+        wxToggle();
+      };
+      var rb = $('wxRadarBtn');
+      if (rb) rb.addEventListener('click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); });
+    } catch (e) {}
+  }
+  function wxToggle() {
+    wxState.open = !wxState.open;
+    wxRender();
+  }
+  function wxHide() {
+    try { var wrap = $('wxWrap'); if (wrap) wrap.classList.add('hidden'); } catch (e) {}
+  }
+  function wxShow() {
+    try { wxLoadCache(); wxRender(); } catch (e) {}
+  }
+  function wxEnsure() {
+    try {
+      wxLoadCache();
+      wxRender();
+      if (wxState.inflight) return;
+      var now = Date.now();
+      if (wxState.data && (now - wxState.fetchedAt) < WX_TTL_MS) return;
+      wxState.inflight = true;
+      weatherApiCall_().then(function (res) {
+        wxState.inflight = false;
+        if (res && res.ok === true) {
+          wxState.data = res;
+          wxState.fetchedAt = Date.now();
+          wxSaveCache();
+          wxRender();
+        } else if (!wxState.data) {
+          wxHide();
+        }
+      }).catch(function () {
+        wxState.inflight = false;
+      });
+    } catch (e) { wxState.inflight = false; }
+  }
+
+  /* v19: 날씨 API 호출 (공개 날씨 정보 — 로그인 인증 불필요) */
+  function weatherApiCall_() { return callServer('getWeather', []); }
 })();
 </script>
 </body>
