@@ -582,6 +582,41 @@
   .wx-h-feel.wx-pop-hi{ color:#2563EB; font-weight:800; }
   .wx-radar-full{ display:block; margin-top:11px; background:#0F172A; color:#FCD34D; text-align:center; font-size:12.5px; font-weight:900; border-radius:12px; padding:11px 8px; letter-spacing:-.2px; }
   .wx-radar-full:active{ opacity:.85; }
+  /* ---------- v20: 라이더 제휴 혜택 (제휴 광고 · 선택 이용) ---------- */
+  .partner-sec{ margin:0 0 4px; }
+  .partner-head{ display:flex; align-items:center; gap:7px; margin:18px 2px 9px; }
+  .partner-head .pt-title{ font-size:15px; font-weight:900; letter-spacing:-.2px; color:var(--ink); }
+  .partner-adbadge{
+    display:inline-flex; align-items:center; font-size:10px; font-weight:900; letter-spacing:.1px;
+    padding:3px 8px; border-radius:999px; background:#E2E8F0; color:#475569; white-space:nowrap; line-height:1.3;
+  }
+  .partner-choose{ margin-left:auto; font-size:11px; font-weight:800; color:var(--faint); letter-spacing:-.1px; white-space:nowrap; }
+  .partner-list{ display:flex; flex-direction:column; gap:9px; }
+  .partner-card{
+    position:relative; display:flex; align-items:center; gap:10px; width:100%;
+    background:#fff; border:1px solid rgba(226,232,240,.95); border-radius:18px;
+    padding:12px 12px 12px 18px; box-shadow:var(--shadow-sm); text-align:left;
+    overflow:hidden; color:var(--ink); font-family:inherit; cursor:pointer;
+  }
+  .partner-card::before{ content:""; position:absolute; left:0; top:0; bottom:0; width:5px; background:var(--pt-accent, #2563EB); }
+  .partner-card:active{ background:#F8FAFC; }
+  .partner-body{ flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; }
+  .partner-tag{
+    align-self:flex-start; display:inline-flex; align-items:center; font-size:10.5px; font-weight:900;
+    padding:3px 9px; border-radius:8px; letter-spacing:-.1px; white-space:nowrap; line-height:1.25;
+  }
+  .partner-title{ font-size:15px; font-weight:900; letter-spacing:-.35px; color:var(--ink); line-height:1.3; word-break:keep-all; }
+  .partner-sub{ font-size:12px; font-weight:600; color:var(--muted); letter-spacing:-.15px; line-height:1.4; word-break:keep-all; }
+  .partner-card.is-soon .partner-title{ color:#334155; }
+  .partner-note{ font-size:10.5px; font-weight:600; color:var(--faint); letter-spacing:-.05px; line-height:1.35; }
+  .partner-btn{
+    flex:none; display:inline-flex; align-items:center; gap:2px; background:var(--navy); color:#fff;
+    font-size:12.5px; font-weight:900; letter-spacing:-.2px; border-radius:12px; padding:10px 12px;
+    white-space:nowrap; box-shadow:0 4px 10px rgba(15,23,42,.16);
+  }
+  .partner-btn .pt-arrow{ font-size:13px; margin-left:1px; line-height:1; }
+  .partner-btn.soon{ background:#EEF2F7; color:#64748B; box-shadow:none; font-size:11.5px; }
+  .partner-foot{ margin:9px 4px 2px; font-size:10.5px; font-weight:600; color:var(--faint); line-height:1.55; letter-spacing:-.1px; word-break:keep-all; }
 </style>
 <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
 <script>
@@ -672,7 +707,7 @@
   var API_URL = 'https://script.google.com/macros/s/AKfycbyVchgoj_jIAMkh5IXEMmxZlIXwDzIdVmCLzgj5FxMPLW5Tj3zyLhQ0pg828dGqJFoc/exec';
 
   /* v18: 접속 로그용 앱 버전 · 기기 요약 · 다음 getRiderHome 호출에 1회만 실어 보낼 이벤트(LOGIN/APP_OPEN) */
-  var RIDER_APP_VER = '19';
+  var RIDER_APP_VER = '20';
   var pendingAccessEvent = '';
   function riderDeviceShort() {
     try {
@@ -1762,9 +1797,11 @@
     }
 
     html += shortcutHtml();
+    html += renderPartnerSection();
     $('screen').innerHTML = html;
     bindShortcut();
     bindPushBanner();
+    bindPartner();
     if ($('deductBtn')) $('deductBtn').addEventListener('click', openDeductions);
     Array.prototype.forEach.call(document.querySelectorAll('[data-rt]'), function (btn) {
       btn.addEventListener('click', function () {
@@ -1961,7 +1998,7 @@
   }
 
   /* ============================ v16: 서비스워커 자동 갱신 ============================ */
-  var BUILD_ID = 'team-attack-rider-v19';
+  var BUILD_ID = 'team-attack-rider-v20';
   var UPDATE_RELOAD_KEY = 'teamattack_sw_reload_guard';
   var swReg = null;
   var reloadingForUpdate = false;
@@ -2353,6 +2390,102 @@
 
   /* v19: 날씨 API 호출 (공개 날씨 정보 — 로그인 인증 불필요) */
   function weatherApiCall_() { return callServer('getWeather', []); }
+  /* ============================ v20: 라이더 제휴 혜택 (제휴 광고 · 선택 이용) ============================
+     ▶ 켜고 끄기·링크 교체는 아래 PARTNER_CONFIG 배열만 고치면 됩니다.
+       - 승인 전(기본): url:'' · active:false  → 카드에 '제휴 준비 중' 표시, 탭하면 안내 토스트만(외부 이동 없음)
+       - 승인·사전검수 후: 해당 항목의 url 에 디비센스에서 발급받은 홍보 URL을 넣고 active:true 로 변경
+       - 문구 작성 시 각 캠페인 상세의 홍보금지 키워드를 쓰지 않습니다. */
+  var PARTNER_FOOT_NOTE = '※ 외부 제휴업체 링크로 연결되며, 접수 시 소정의 제휴 수수료가 발생할 수 있어요. 와이파이 대신 개인 휴대폰 데이터로 신청해 주세요.';
+  var PARTNER_SOON_TOAST = '제휴 준비 중이에요 — 오픈 후 연결됩니다';
+  var PARTNER_CONFIG = [
+    {
+      id: 'nexen-tire',
+      tag: '타이어 · 렌탈',
+      tagBg: '#DBEAFE', tagFg: '#1D4ED8',
+      title: '넥센타이어 렌탈 상담',
+      sub: '겨울철 미끄럼 대비 타이어 렌탈 상담',
+      btnText: '상담 신청',
+      accent: '#2563EB',
+      url: '',
+      active: false,
+      notice: ''
+    },
+    {
+      id: 'car-lease',
+      tag: '장기렌트 · 리스',
+      tagBg: '#FEF3C7', tagFg: '#B45309',
+      title: '신차 장기렌트 / 리스 견적 비교',
+      sub: '차량 조건별 월 납입 견적 비교',
+      btnText: '견적 보기',
+      accent: '#D97706',
+      url: '',
+      active: false,
+      notice: ''
+    },
+    {
+      id: 'coway-purifier',
+      tag: '생활 · 렌탈',
+      tagBg: '#D1FAE5', tagFg: '#047857',
+      title: '코웨이 정수기 렌탈 II 상담',
+      sub: '정수기 렌탈 상담 신청',
+      btnText: '상담 신청',
+      accent: '#059669',
+      url: '',
+      active: false,
+      notice: '사업자정보: 햇살대리점'
+    }
+  ];
+
+  /* url 이 http(s) 이고 active:true 인 항목만 실제 링크로 연다 (아니면 자동으로 '제휴 준비 중') */
+  function partnerIsOpen(p) {
+    if (!p || p.active !== true) return false;
+    var u = String(p.url || '').trim();
+    return /^https?:\/\//i.test(u);
+  }
+
+  function renderPartnerSection() {
+    var list = PARTNER_CONFIG || [];
+    var cards = '';
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i] || {};
+      if (!p.id) continue;
+      var open = partnerIsOpen(p);
+      var accent = String(p.accent || '#2563EB');
+      cards += '<' + (open ? 'a' : 'button') + ' class="partner-card' + (open ? '' : ' is-soon') + '"' +
+        (open
+          ? ' href="' + esc(String(p.url).trim()) + '" target="_blank" rel="noopener"'
+          : ' type="button"') +
+        ' data-partner="' + esc(p.id) + '" style="--pt-accent:' + esc(accent) + ';">' +
+        '<span class="partner-body">' +
+          '<span class="partner-tag" style="background:' + esc(p.tagBg || '#EEF2F7') + ';color:' + esc(p.tagFg || '#475569') + ';">' + esc(p.tag || '') + '</span>' +
+          '<span class="partner-title">' + esc(p.title || '') + '</span>' +
+          (p.sub ? '<span class="partner-sub">' + esc(p.sub) + '</span>' : '') +
+          (p.notice ? '<span class="partner-note">※ ' + esc(p.notice) + '</span>' : '') +
+        '</span>' +
+        (open
+          ? '<span class="partner-btn">' + esc(p.btnText || '자세히') + '<span class="pt-arrow">›</span></span>'
+          : '<span class="partner-btn soon">제휴 준비 중</span>') +
+      '</' + (open ? 'a' : 'button') + '>';
+    }
+    if (!cards) return '';
+    return '<section class="partner-sec" id="partnerSec" aria-label="라이더 제휴 혜택">' +
+      '<div class="partner-head">' +
+        '<span class="pt-title">라이더 제휴 혜택</span>' +
+        '<span class="partner-adbadge">제휴 광고</span>' +
+        '<span class="partner-choose">선택 이용</span>' +
+      '</div>' +
+      '<div class="partner-list">' + cards + '</div>' +
+      '<div class="partner-foot">' + esc(PARTNER_FOOT_NOTE) + '</div>' +
+    '</section>';
+  }
+
+  function bindPartner() {
+    var sec = $('partnerSec');
+    if (!sec) return;
+    Array.prototype.forEach.call(sec.querySelectorAll('button[data-partner]'), function (btn) {
+      btn.addEventListener('click', function () { toast(PARTNER_SOON_TOAST); });
+    });
+  }
 })();
 </script>
 </body>
