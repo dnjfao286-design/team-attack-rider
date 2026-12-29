@@ -1,5 +1,5 @@
-/* 팀어택 쿠팡정산 PWA v17 서비스 워커 — network-first · 구버전 자동 갱신 */
-var CACHE_NAME = 'team-attack-rider-v17';
+/* 팀어택 쿠팡정산 PWA v18 서비스 워커 — network-first · 구버전 자동 갱신 */
+var CACHE_NAME = 'team-attack-rider-v18';
 var CACHE_PREFIX = 'team-attack-rider-';
 var PRECACHE = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 

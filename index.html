@@ -629,11 +629,40 @@
 
   var API_URL = 'https://script.google.com/macros/s/AKfycbyVchgoj_jIAMkh5IXEMmxZlIXwDzIdVmCLzgj5FxMPLW5Tj3zyLhQ0pg828dGqJFoc/exec';
 
+  /* v18: 접속 로그용 앱 버전 · 기기 요약 · 다음 getRiderHome 호출에 1회만 실어 보낼 이벤트(LOGIN/APP_OPEN) */
+  var RIDER_APP_VER = '18';
+  var pendingAccessEvent = '';
+  function riderDeviceShort() {
+    try {
+      var ua = String((navigator && navigator.userAgent) || '');
+      var os = '기기';
+      if (/Android/i.test(ua)) os = 'Android';
+      else if (/iPhone|iPad|iPod/i.test(ua)) os = 'iOS';
+      else if (/Windows/i.test(ua)) os = 'Windows';
+      else if (/Mac OS X/i.test(ua)) os = 'Mac';
+      else if (/Linux/i.test(ua)) os = 'Linux';
+      var br = '';
+      if (/KAKAOTALK/i.test(ua)) br = '카톡';
+      else if (/Edg\//i.test(ua)) br = 'Edge';
+      else if (/OPR\//i.test(ua)) br = 'Opera';
+      else if (/Chrome\//i.test(ua)) br = 'Chrome';
+      else if (/Firefox\//i.test(ua)) br = 'Firefox';
+      else if (/Safari\//i.test(ua)) br = 'Safari';
+      var stand = '';
+      try { if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) stand = ' PWA'; } catch (eSt) {}
+      return (os + (br ? ' ' + br : '') + stand).slice(0, 60);
+    } catch (e) { return ''; }
+  }
+
   function riderApiPayload(fn, args) {
     args = args || [];
     if (fn === 'lookupRider') return { userId: args[0] };
     if (fn === 'setInitialPin') return { userId: args[0], pin: args[1], pinConfirm: args[2] };
-    if (fn === 'getRiderHome') return { userId: args[0], pin: args[1] };
+    if (fn === 'getRiderHome') {
+      var ev = pendingAccessEvent || 'APP_OPEN';
+      pendingAccessEvent = '';
+      return { userId: args[0], pin: args[1], event: ev, appVer: RIDER_APP_VER, device: riderDeviceShort() };
+    }
     if (fn === 'getRiderSummary') return { userId: args[0], pin: args[1], weekLabel: args[2] };
     if (fn === 'getRiderDeductions') return { userId: args[0], pin: args[1] };
     return {};
@@ -1294,6 +1323,7 @@
         $('userPin').focus();
         return;
       }
+      pendingAccessEvent = 'LOGIN';
       return callServer('getRiderHome', [uid, pin]).then(function (home) {
         hideLoading();
         if (!home || !home.ok) {
@@ -1365,6 +1395,7 @@
         setMsg((res && res.message) || 'PIN을 설정하지 못했습니다.');
         return;
       }
+      pendingAccessEvent = 'LOGIN';
       return callServer('getRiderHome', [uid, p1]).then(function (home) {
         hideLoading();
         if (!home || !home.ok) {
@@ -1884,7 +1915,7 @@
   }
 
   /* ============================ v16: 서비스워커 자동 갱신 ============================ */
-  var BUILD_ID = 'team-attack-rider-v17';
+  var BUILD_ID = 'team-attack-rider-v18';
   var UPDATE_RELOAD_KEY = 'teamattack_sw_reload_guard';
   var swReg = null;
   var reloadingForUpdate = false;
