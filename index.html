@@ -707,7 +707,7 @@
   var API_URL = 'https://script.google.com/macros/s/AKfycbyVchgoj_jIAMkh5IXEMmxZlIXwDzIdVmCLzgj5FxMPLW5Tj3zyLhQ0pg828dGqJFoc/exec';
 
   /* v18: 접속 로그용 앱 버전 · 기기 요약 · 다음 getRiderHome 호출에 1회만 실어 보낼 이벤트(LOGIN/APP_OPEN) */
-  var RIDER_APP_VER = '20';
+  var RIDER_APP_VER = '21';
   var pendingAccessEvent = '';
   function riderDeviceShort() {
     try {
@@ -1998,7 +1998,7 @@
   }
 
   /* ============================ v16: 서비스워커 자동 갱신 ============================ */
-  var BUILD_ID = 'team-attack-rider-v20';
+  var BUILD_ID = 'team-attack-rider-v21';
   var UPDATE_RELOAD_KEY = 'teamattack_sw_reload_guard';
   var swReg = null;
   var reloadingForUpdate = false;
@@ -2394,7 +2394,11 @@
      ▶ 켜고 끄기·링크 교체는 아래 PARTNER_CONFIG 배열만 고치면 됩니다.
        - 승인 전(기본): url:'' · active:false  → 카드에 '제휴 준비 중' 표시, 탭하면 안내 토스트만(외부 이동 없음)
        - 승인·사전검수 후: 해당 항목의 url 에 디비센스에서 발급받은 홍보 URL을 넣고 active:true 로 변경
-       - 문구 작성 시 각 캠페인 상세의 홍보금지 키워드를 쓰지 않습니다. */
+       - 문구 작성 시 각 캠페인 상세의 홍보금지 키워드를 쓰지 않습니다.
+     ▶ v21: 아래 스위치 하나로 섹션 전체를 화면에서 숨깁니다.
+       - PARTNER_SECTION_ENABLED = false → 홈에 섹션 자체를 렌더하지 않음 (v20 코드·문구는 그대로 보존)
+       - 다시 노출하려면 이 값만 true 로 바꾸면 v20 화면 그대로 복구됩니다. */
+  var PARTNER_SECTION_ENABLED = false;
   var PARTNER_FOOT_NOTE = '※ 외부 제휴업체 링크로 연결되며, 접수 시 소정의 제휴 수수료가 발생할 수 있어요. 와이파이 대신 개인 휴대폰 데이터로 신청해 주세요.';
   var PARTNER_SOON_TOAST = '제휴 준비 중이에요 — 오픈 후 연결됩니다';
   var PARTNER_CONFIG = [
@@ -2444,6 +2448,7 @@
   }
 
   function renderPartnerSection() {
+    if (PARTNER_SECTION_ENABLED !== true) return '';
     var list = PARTNER_CONFIG || [];
     var cards = '';
     for (var i = 0; i < list.length; i++) {
