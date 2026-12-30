@@ -707,7 +707,7 @@
   var API_URL = 'https://script.google.com/macros/s/AKfycbyVchgoj_jIAMkh5IXEMmxZlIXwDzIdVmCLzgj5FxMPLW5Tj3zyLhQ0pg828dGqJFoc/exec';
 
   /* v18: 접속 로그용 앱 버전 · 기기 요약 · 다음 getRiderHome 호출에 1회만 실어 보낼 이벤트(LOGIN/APP_OPEN) */
-  var RIDER_APP_VER = '21';
+  var RIDER_APP_VER = '22';
   var pendingAccessEvent = '';
   function riderDeviceShort() {
     try {
@@ -748,13 +748,48 @@
   /* GitHub Pages(PWA) → Apps Script Web App JSON API
      text/plain POST 라 preflight 없이 GAS 302 리다이렉트를 통과한다. */
   var API_TIMEOUT_MS = 30000;
-  function callServer(fn, args) {
+  /* v22: Supabase Edge Function(서울 리전 team-attack-live 미러) 우선 호출 → 실패·타임아웃(2.5초)·미지원 시 Apps Script 자동 폴백 */
+  var SB_API_URL = 'https://hmyukcqlynanbbzjtxbf.supabase.co/functions/v1/team-attack-api';
+  var SB_ACTIONS = { getWeather: 1, getRiderHome: 1, getRiderSummary: 1, getRiderDeductions: 1 };
+  var SB_TIMEOUT_MS = 2500;
+  var SB_STAT = { sb: 0, gas: 0, lastMs: 0, lastVia: '' };
+  function sbCall(fn, payload) {
+    var opts = {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: fn, payload: payload || {}, client: 'rider-pwa' })
+    };
+    var timer = null;
+    try {
+      if (typeof AbortController === 'function') {
+        var ctrl = new AbortController();
+        opts.signal = ctrl.signal;
+        timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, SB_TIMEOUT_MS);
+      }
+    } catch (e) {}
+    var t0 = Date.now();
+    function clearT() { if (timer) { clearTimeout(timer); timer = null; } }
+    return fetch(SB_API_URL, opts).then(function (res) {
+      clearT();
+      return res.text().then(function (txt) {
+        var data = null;
+        try { data = JSON.parse(txt); } catch (e) { data = null; }
+        if (!data || typeof data !== 'object') throw new Error('SB_BAD_RESPONSE');
+        if (res.status >= 500) throw new Error('SB_HTTP_' + res.status);
+        if (res.status === 404 && data.reason === 'UNKNOWN_ACTION') throw new Error('SB_UNSUPPORTED');
+        SB_STAT.sb++; SB_STAT.lastMs = Date.now() - t0; SB_STAT.lastVia = 'supabase';
+        return data;
+      });
+    }, function (err) { clearT(); throw err; });
+  }
+  function callGas(fn, payload) {
     var opts = {
       method: 'POST',
       redirect: 'follow',
       cache: 'no-store',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: fn, payload: riderApiPayload(fn, args), client: 'pwa' })
+      body: JSON.stringify({ action: fn, payload: payload, client: 'pwa' })
     };
     var timer = null;
     try {
@@ -774,8 +809,17 @@
       clearTimer();
       var data;
       try { data = JSON.parse(text); } catch (e) { throw new Error('BAD_RESPONSE'); }
+      SB_STAT.gas++; SB_STAT.lastVia = 'apps-script';
       return data;
     });
+  }
+  function callServer(fn, args) {
+    var payload = riderApiPayload(fn, args);
+    if (!SB_ACTIONS[fn]) return callGas(fn, payload);
+    return sbCall(fn, payload).then(function (data) {
+      if (data && data.ok === false && data.reason === 'ERROR') return callGas(fn, payload);
+      return data;
+    }, function () { return callGas(fn, payload); });
   }
 
   function showLoading(text) {
@@ -1998,7 +2042,7 @@
   }
 
   /* ============================ v16: 서비스워커 자동 갱신 ============================ */
-  var BUILD_ID = 'team-attack-rider-v21';
+  var BUILD_ID = 'team-attack-rider-v22';
   var UPDATE_RELOAD_KEY = 'teamattack_sw_reload_guard';
   var swReg = null;
   var reloadingForUpdate = false;
